@@ -42,29 +42,37 @@ def getNoticeInfoData(noticeInfoCondition):
                 """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
 
     if noticeInfoCondition:
         # 交易日期
         if conditionString(noticeInfoCondition.saleDayFrom):
-            where_sql += f" AND strftime('%Y%m%d', SIW.create_time) >= '{noticeInfoCondition.saleDayFrom}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.create_time) >= ?"
+            params.append(str(noticeInfoCondition.saleDayFrom))
         if conditionString(noticeInfoCondition.saleDayTo):
-            where_sql += f" AND strftime('%Y%m%d', SIW.create_time) <= '{noticeInfoCondition.saleDayTo}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.create_time) <= ?"
+            params.append(str(noticeInfoCondition.saleDayTo))
 
         # 股票No
         if conditionString(noticeInfoCondition.stockNo):
             if noticeInfoCondition.saleDateType == 'S':
-                where_sql += f" AND SIW.STOCK_CODE LIKE '{noticeInfoCondition.stockNo}%'"
+                where_sql += " AND SIW.STOCK_CODE LIKE ?"
+                params.append(f"{noticeInfoCondition.stockNo}%")
             elif noticeInfoCondition.saleDateType == 'M':
-                where_sql += f" AND SIW.STOCK_CODE in ({noticeInfoCondition.stockNo})"
+                nos = [n.strip() for n in str(noticeInfoCondition.stockNo).split(',') if n.strip()]
+                if nos:
+                    where_sql += f" AND SIW.STOCK_CODE IN ({','.join(['?'] * len(nos))})"
+                    params.extend(nos)
 
         # 股票名称
         if conditionString(noticeInfoCondition.stockName):
-            where_sql += f" AND SIW.STOCK_NAME LIKE '%{noticeInfoCondition.stockName}%'"
+            where_sql += " AND SIW.STOCK_NAME LIKE ?"
+            params.append(f"%{noticeInfoCondition.stockName}%")
 
     # 检索SQL文
     select_sql = show_sql + where_sql + noticeInfoCondition.orderByOption
-    logger.info(f'检索SQL：{select_sql}')
-    return db.process_stock_data_select(select_sql)
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
+    return db.process_stock_data_select(select_sql, params)
 
 def conditionString(strValue : str = ''):
     if strValue == None or strValue == '':

@@ -21,8 +21,10 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget,
                              QVBoxLayout, QMessageBox, QHBoxLayout, QFormLayout, QCheckBox)
 
 from WLW.ShowWLW import LWLW
+from WLW.Tools.AppPaths import configPath
 from WLW.UpdateWlw import InstallerWindow
 from WLW.model import UserMemoryModel
+from WLW.Tools.DialogEx import show_message
 
 # 获取当前脚本的绝对路径
 script_path = os.path.abspath(__file__)
@@ -34,7 +36,7 @@ dir_parent_path = dir_path.parent.parent  # 连续回退两级
 
 # 读取配置文件
 config = configparser.ConfigParser()
-config.read('_internal/config/config.ini', 'utf-8')  # 确保config.ini文件存在
+config.read(configPath(), 'utf-8')  # 确保config.ini文件存在
 # 获取服务器URL
 server_url = config.get('ACCESS_SERVER', 'data_url', fallback='https://www.lisibao.top/')
 BASE_URL = f"{server_url}wlw"
@@ -148,7 +150,7 @@ class InputInfoPage(QWidget):
             alipy = self.alipay.text()
             email = self.email.text()
             if not all([username, alipy, email]):
-                QMessageBox.warning(self, '警告', '所有字段都必须填写')
+                show_message(self, '警告', '所有字段都必须填写', kind='warning')
                 return
             data = {
                 "username": username,
@@ -167,13 +169,13 @@ class InputInfoPage(QWidget):
                     self.aas.show()
                     self.hide()
                 elif data['ok'] == '0':
-                    QMessageBox.warning(self, "账号不存在", "输入信息重新输入")
+                    show_message(self, "账号不存在", "输入信息重新输入", kind='warning')
                     pass
             # 服务器端错误 301、400、401、404、500、502、503
             else:
-                QMessageBox.warning(self, '错误', f'信息验证失败, 稍后再试。')
+                show_message(self, '错误', f'信息验证失败, 稍后再试。', kind='warning')
         except Exception as e:
-            QMessageBox.critical(self, '异常', f'信息验证异常了: {str(e)}')
+            show_message(self, '异常', f'信息验证异常了: {str(e)}', kind='error')
 
 # 密码找回--输入验证码画面
 class VerifyCodePage(QWidget):
@@ -243,13 +245,13 @@ class VerifyCodePage(QWidget):
                     self.rest.show()
                     self.hide()
                 elif data['ok'] == '0':
-                    QMessageBox.warning(self, "验证码", "输入验证码错误，重新输入。")
+                    show_message(self, "验证码", "输入验证码错误，重新输入。", kind='warning')
 
             # 服务器端错误 301、400、401、404、500、502、503
             else:
-                QMessageBox.warning(self, '错误', f'验证码验证失败, 稍后再试。')
+                show_message(self, '错误', f'验证码验证失败, 稍后再试。', kind='warning')
         except Exception as e:
-            QMessageBox.critical(self, '异常', f'验证码验证异常了: {str(e)}')
+            show_message(self, '异常', f'验证码验证异常了: {str(e)}', kind='error')
 
 # 密码找回--输入密码
 class ResetPasswordPage(QWidget):
@@ -316,11 +318,11 @@ class ResetPasswordPage(QWidget):
         # 提交数据到服务器
         try:
             if not all([self.new_password.text(), self.confirm_password.text()]):
-                QMessageBox.warning(self, '警告', '所有字段都必须填写')
+                show_message(self, '警告', '所有字段都必须填写', kind='warning')
                 return
 
             if self.new_password.text() != self.confirm_password.text():
-                QMessageBox.warning(self, "错误", "两次密码不一致")
+                show_message(self, "错误", "两次密码不一致", kind='warning')
                 return
 
             response = requests.post(f"{BASE_URL}?table_key=reset_password",
@@ -335,16 +337,16 @@ class ResetPasswordPage(QWidget):
                 if data['ok'] == '1':
                     UserMemoryModel.insert(
                         [(self.username, self.new_password.text(), self.macAddress, 'CheckState.Unchecked')])
-                    QMessageBox.information(self, "成功", "密码重置成功")
+                    show_message(self, "成功", "密码重置成功", kind='success')
                     self.login = LoginWindow()
                     self.login.show()
                     self.hide()
             # 服务器端错误 301、400、401、404、500、502、503
             else:
-                QMessageBox.warning(self, '错误', f'密码修改失败, 稍后再试。')
+                show_message(self, '错误', f'密码修改失败, 稍后再试。', kind='warning')
 
         except Exception as e:
-            QMessageBox.critical(self, '异常', f'密码修改异常了: {str(e)}')
+            show_message(self, '异常', f'密码修改异常了: {str(e)}', kind='error')
 
 # 登录
 class LoginWindow(QMainWindow):
@@ -449,11 +451,11 @@ class LoginWindow(QMainWindow):
             password = self.password_input.text()
 
             if not all([username, password]):
-                QMessageBox.warning(self, '警告', '请输入用户名和密码')
+                show_message(self, '警告', '请输入用户名和密码', kind='warning')
                 return
 
             if not self.validate_password(password):
-                QMessageBox.warning(self, '警告', '密码必须8-16位且包含大小写字母和数字')
+                show_message(self, '警告', '密码必须8-16位且包含大小写字母和数字', kind='warning')
                 return
 
             # 这里替换为实际的后端验证逻辑
@@ -479,14 +481,14 @@ class LoginWindow(QMainWindow):
                     passKey = '' if username != 'liansanbao' else 'WLW'
                     self.open_main_system(passKey)
                 elif data['ok'] == '2':
-                    QMessageBox.information(self, "失败", "密码输入错误，重新输入。")
+                    show_message(self, "失败", "密码输入错误，重新输入。", kind='info')
                 elif data['ok'] == '0':
-                    QMessageBox.information(self, "失败", "登录用户不存在。")
+                    show_message(self, "失败", "登录用户不存在。", kind='info')
             # 服务器端错误 301、400、401、404、500、502、503
             else:
-                QMessageBox.warning(self, '错误', f'登录失败, 稍后再试。')
+                show_message(self, '错误', f'登录失败, 稍后再试。', kind='warning')
         except Exception as e:
-            QMessageBox.critical(self, '异常', f'登录异常了: {str(e)}')
+            show_message(self, '异常', f'登录异常了: {str(e)}', kind='error')
 
     def show_register(self):
         self.register_window = RegisterForm(self.config)
@@ -507,7 +509,7 @@ class LoginWindow(QMainWindow):
             # 关闭登录窗口
             self.hide()
         except Exception as ex:
-            QMessageBox.critical(self, '异常', f'主程序出现异常了: {str(ex)}')
+            show_message(self, '异常', f'主程序出现异常了: {str(ex)}', kind='error')
 
 # 注册
 class RegisterForm(QWidget):
@@ -639,19 +641,19 @@ class RegisterForm(QWidget):
         phone = self.phone_input.text().strip()
 
         if not all([username, alipy, password, email, phone]):
-            QMessageBox.warning(self, '警告', '所有字段都必须填写')
+            show_message(self, '警告', '所有字段都必须填写', kind='warning')
             return
 
         if not self.validate_password(password):
-            QMessageBox.warning(self, '警告', '密码必须8-16位且包含大小写字母和数字')
+            show_message(self, '警告', '密码必须8-16位且包含大小写字母和数字', kind='warning')
             return
 
         if not self.validate_email(email):
-            QMessageBox.warning(self, '警告', '邮箱格式不正确')
+            show_message(self, '警告', '邮箱格式不正确', kind='warning')
             return
 
         if not self.validate_phone(phone):
-            QMessageBox.warning(self, '警告', '手机号格式不正确')
+            show_message(self, '警告', '手机号格式不正确', kind='warning')
             return
 
         # 提交数据到服务器
@@ -675,17 +677,17 @@ class RegisterForm(QWidget):
                     data = dict(name)
                 if data['ok'] == '0':
                     # 账号已注册
-                    QMessageBox.information(self, '账号已注册', f' 用户名：{data["username"]}\n 支付宝账号：{data["alipy"]}\n mac地址： {data["macAddress"]}')
+                    show_message(self, '账号已注册', f' 用户名：{data["username"]}\n 支付宝账号：{data["alipy"]}\n mac地址： {data["macAddress"]}', kind='info')
                 elif data['ok'] == '1':
-                    QMessageBox.information(self, '成功', '注册成功')
+                    show_message(self, '成功', '注册成功', kind='success')
                 self.login_window = LoginWindow()
                 self.login_window.show()
                 self.hide()
             # 服务器端错误 301、400、401、404、500、502、503
             else:
-                QMessageBox.warning(self, '错误', f'注册失败, 稍后再试。')
+                show_message(self, '错误', f'注册失败, 稍后再试。', kind='warning')
         except Exception as e:
-            QMessageBox.critical(self, '异常', f'注册异常了: {str(e)}')
+            show_message(self, '异常', f'注册异常了: {str(e)}', kind='error')
 
 if __name__ == "__main__":
     # from PyQt6.QtWidgets import QStyleFactory

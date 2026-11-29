@@ -5,7 +5,7 @@
 # @File : CustomVerticalHeader.py
 # @desc : 行号处理
 from PyQt6.QtWidgets import QHeaderView
-from PyQt6.QtGui import QPainter, QBrush, QColor
+from PyQt6.QtGui import QColor
 from PyQt6.QtCore import Qt, pyqtSignal
 
 class CustomVerticalHeader(QHeaderView):

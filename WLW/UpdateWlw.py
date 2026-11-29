@@ -17,14 +17,15 @@ from PyQt6.QtWidgets import (QMainWindow, QProgressBar,
 from PyQt6.QtCore import QThread, pyqtSignal, QSize
 
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.DialogEx import show_message
 
 # 软件版本
-CURRENT_VERSION=5.4
+CURRENT_VERSION=5.5
 
 # 下载
 class DownloadThread(QThread):
     progress = pyqtSignal(int)
-    finished = pyqtSignal(str)
+    downloadFinished = pyqtSignal(str)
     error = pyqtSignal(str)
 
     def __init__(self, url, save_path):
@@ -44,10 +45,11 @@ class DownloadThread(QThread):
                         if chunk:
                             f.write(chunk)
                             downloaded += len(chunk)
-                            progress = int((downloaded / total_size) * 100)
-                            self.progress.emit(progress)
+                            if total_size > 0:
+                                progress = int((downloaded / total_size) * 100)
+                                self.progress.emit(min(progress, 100))
 
-                self.finished.emit(self.save_path)
+                self.downloadFinished.emit(self.save_path)
         except Exception as e:
             self.error.emit(str(e))
 
@@ -81,7 +83,7 @@ class InstallerWindow(QMainWindow):
 
             return False
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"检查更新失败: {str(e)}")
+            show_message(self, "错误", f"检查更新失败: {str(e)}", kind='error')
             return False
 
     def setup_ui(self):
@@ -174,7 +176,7 @@ class InstallerWindow(QMainWindow):
             self.window.show()
             self.close()
         except Exception as ex:
-            QMessageBox.critical(self, "错误", f"启动失败: {str(ex)}")
+            show_message(self, "错误", f"启动失败: {str(ex)}", kind='error')
 
     def start_download(self):
         self.btn_update.setEnabled(False)
@@ -183,12 +185,11 @@ class InstallerWindow(QMainWindow):
 
         self.download_thread = DownloadThread(self.wlw_dict['download_url'], temp_path)
         self.download_thread.progress.connect(self.update_progress)
-        self.download_thread.finished.connect(self.on_download_finished)
+        self.download_thread.downloadFinished.connect(self.on_download_finished)
         self.download_thread.error.connect(self.on_download_error)
         self.download_thread.start()
 
     def update_progress(self, value):
-        QMessageBox.critical(self, "下载失败", value)
         self.progress_bar.setValue(value)
 
     def on_download_finished(self, exe_path):
@@ -198,10 +199,10 @@ class InstallerWindow(QMainWindow):
             # 退出自动更新画面
             sys.exit(0)
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"安装失败: {str(e)}")
+            show_message(self, "错误", f"安装失败: {str(e)}", kind='error')
         finally:
             self.btn_update.setEnabled(True)
 
     def on_download_error(self, message):
-        QMessageBox.critical(self, "错误", f"下载失败: {message}")
+        show_message(self, "错误", f"下载失败: {message}", kind='error')
         self.btn_update.setEnabled(True)

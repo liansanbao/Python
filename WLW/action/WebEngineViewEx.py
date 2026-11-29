@@ -23,6 +23,8 @@ class WebEngineView(QWebEngineView):
         setting.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, True) # 可以支持Flash，默认关闭
         setting.setAttribute(QWebEngineSettings.WebAttribute.PdfViewerEnabled,
                                          True)  # 启用PDF查看器‌:ml-citation{ref="2" data="citationList"}
+        # 隐藏网页自带滚动条，滚轮/触控板仍可滚动内容
+        setting.setAttribute(QWebEngineSettings.WebAttribute.ShowScrollBars, False)
 
         # 指定WebEngine是否会尝试预取DNS条目以加快浏览速度，默认为关闭。
         # 安装事件过滤器
@@ -46,6 +48,16 @@ class WebEngineView(QWebEngineView):
                 document.addEventListener('wheel', e => {
                     if (e.ctrlKey) e.preventDefault()
                 }, { passive: false })
+                // 隐藏 Chromium 自带滚动条，滚轮/触控板仍可滚动页面内容
+                (function () {
+                    var style = document.createElement('style');
+                    style.id = 'wlw-hide-scrollbar';
+                    style.textContent = '::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}'
+                        + 'html,body{scrollbar-width:none;-ms-overflow-style:none;}';
+                    if (!document.getElementById('wlw-hide-scrollbar')) {
+                        document.head.appendChild(style);
+                    }
+                })();
                 """
         self.page().runJavaScript(js)
 

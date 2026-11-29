@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (QDialog, QGridLayout, QDialogButtonBox, QLabel, QLi
                              QFileDialog, QMessageBox)
 from PyQt6.QtCore import QStandardPaths, pyqtSignal
 from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest
+from WLW.Tools.DialogEx import show_message
 
 class DownLoadDialog(QDialog):
     downloadStart = pyqtSignal(QWebEngineDownloadRequest, str, str) # 下载开始的信号
@@ -74,7 +75,7 @@ class DownLoadDialog(QDialog):
         准备下载
         """
         if not self.downLoadLine.text():
-            QMessageBox.information(self, "提示", "下载的文件名没有设置")
+            show_message(self, "提示", "下载的文件名没有设置", kind='info')
         else:
             self.downLoadName = self.downLoadLine.text().strip()
             self.downloadStart.emit(self.downLoadItem, self.path, self.downLoadName)

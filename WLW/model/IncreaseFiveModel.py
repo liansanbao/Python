@@ -59,26 +59,41 @@ def getIncreaseFiveWLWData(increaseFiveCondition, tableName = 'GRIDIST_STOCK'):
         """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     condition = ['=', '>', '<']
+
+    def op(index):
+        try:
+            return condition[int(index)]
+        except (TypeError, ValueError, IndexError):
+            return '='
+
     if increaseFiveCondition:
         # 交易日期From
         if conditionString(increaseFiveCondition.hangQingDateFrom):
-            where_sql += f" AND strftime('%Y%m%d', GS.CREATE_DATE) >= '{increaseFiveCondition.hangQingDateFrom}'"
+            where_sql += " AND strftime('%Y%m%d', GS.CREATE_DATE) >= ?"
+            params.append(str(increaseFiveCondition.hangQingDateFrom))
 
         # 交易日期To
         if conditionString(increaseFiveCondition.hangQingDateTo):
-            where_sql += f" AND strftime('%Y%m%d', GS.CREATE_DATE) <= '{increaseFiveCondition.hangQingDateTo}'"
+            where_sql += " AND strftime('%Y%m%d', GS.CREATE_DATE) <= ?"
+            params.append(str(increaseFiveCondition.hangQingDateTo))
 
         # 股票No
         if conditionString(increaseFiveCondition.masterStockNo):
             if increaseFiveCondition.saleDateType == 'D':
-                where_sql += f" AND GS.F12 = '{increaseFiveCondition.masterStockNo}'"
+                where_sql += " AND GS.F12 = ?"
+                params.append(str(increaseFiveCondition.masterStockNo))
             elif increaseFiveCondition.saleDateType == 'M':
-                where_sql += f" AND GS.F12 in ({increaseFiveCondition.masterStockNo})"
+                nos = [n.strip() for n in str(increaseFiveCondition.masterStockNo).split(',') if n.strip()]
+                if nos:
+                    where_sql += f" AND GS.F12 IN ({','.join(['?'] * len(nos))})"
+                    params.extend(nos)
 
         # 股票名称
         if conditionString(increaseFiveCondition.masterStockName):
-            where_sql += f" AND GS.F14 LIKE '%{increaseFiveCondition.masterStockName}%'"
+            where_sql += " AND GS.F14 LIKE ?"
+            params.append(f"%{increaseFiveCondition.masterStockName}%")
 
         # 涨幅 大于等于
         # if conditionString(increaseFiveCondition.masterZhangFu):
@@ -86,21 +101,24 @@ def getIncreaseFiveWLWData(increaseFiveCondition, tableName = 'GRIDIST_STOCK'):
 
         # 现价
         if conditionString(increaseFiveCondition.masterXianJia):
-            where_sql += f" AND CAST(GS.F2 AS INTEGER) {condition[increaseFiveCondition.condition_xj]} CAST({increaseFiveCondition.masterXianJia} AS INTEGER) "
+            where_sql += f" AND CAST(GS.F2 AS INTEGER) {op(increaseFiveCondition.condition_xj)} CAST(? AS INTEGER) "
+            params.append(str(increaseFiveCondition.masterXianJia))
 
         # 所属行业
         if conditionString(increaseFiveCondition.masterHangYe):
-            where_sql += f" AND GS.hybk like '%{increaseFiveCondition.masterHangYe}%'"
+            where_sql += " AND GS.hybk LIKE ?"
+            params.append(f"%{increaseFiveCondition.masterHangYe}%")
 
         # 风险类型
         if conditionString(increaseFiveCondition.masterStockType) and increaseFiveCondition.masterStockType != 0:
-            where_sql += f" AND COALESCE(SIQ.STOCK_TYPE, '7') like '%{increaseFiveCondition.masterStockType}%'"
+            where_sql += " AND COALESCE(SIQ.STOCK_TYPE, '7') LIKE ?"
+            params.append(f"%{increaseFiveCondition.masterStockType}%")
 
     # 检索SQL文
     select_sql = sql_start + where_sql + increaseFiveCondition.orderByOption
-    logger.info(f'检索SQL：{select_sql}')
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
 
-    return db.process_stock_data_select(select_sql)
+    return db.process_stock_data_select(select_sql, params)
 
 def conditionString(strValue : str = ''):
     if strValue == None or strValue == '':
@@ -176,20 +194,23 @@ def getInstitutionHoldingDetail(reportDate, stockNo):
             """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     # 报告时间
     if conditionString(reportDate):
-        where_sql += f" AND DATE_FORMAT(REPORT_DATE, '%Y-%m-%d') = '{reportDate}'"
+        where_sql += " AND DATE_FORMAT(REPORT_DATE, '%%Y-%%m-%%d') = ?"
+        params.append(str(reportDate))
 
     # 股票No
     if conditionString(stockNo):
-        where_sql += f" AND STOCK_CODE = '{stockNo}'"
+        where_sql += " AND STOCK_CODE = ?"
+        params.append(str(stockNo))
 
     endSql = ' ORDER BY INSTITUTION_COUNT ASC) AS T'
     # 检索SQL文
     select_sql = sql_start + where_sql + endSql
-    logger.info(f'检索SQL：{select_sql}')
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
 
-    return getAll(select_sql)
+    return getAll(select_sql, params)
 
 # 持仓机构数据检索SQL
 def getPositionHoldingDetail(reportDate, stockNo, institutionType):
@@ -210,37 +231,42 @@ def getPositionHoldingDetail(reportDate, stockNo, institutionType):
             """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     # 报告时间
     if conditionString(reportDate):
-        where_sql += f" AND DATE_FORMAT(REPORT_DATE, '%Y-%m-%d') = '{reportDate}'"
+        where_sql += " AND DATE_FORMAT(REPORT_DATE, '%%Y-%%m-%%d') = ?"
+        params.append(str(reportDate))
 
     # 股票No
     if conditionString(stockNo):
-        where_sql += f" AND STOCK_CODE = '{stockNo}'"
+        where_sql += " AND STOCK_CODE = ?"
+        params.append(str(stockNo))
 
     # 机构属性(如:一般法人/基金/QFII等)
     if conditionString(institutionType) and institutionType != '全部':
-        where_sql += f" AND INSTITUTION_TYPE LIKE '%{institutionType}%'"
+        where_sql += " AND INSTITUTION_TYPE LIKE ?"
+        params.append(f"%{institutionType}%")
 
     endSql = ' ) AS T'
     # 检索SQL文
     select_sql = sql_start + where_sql + endSql
-    logger.info(f'检索SQL：{select_sql}')
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
 
-    return getAll(select_sql)
+    return getAll(select_sql, params)
 
-def getAll(sql):
-    resutlData = {}
-    dbconnection = connect_to_mysql('WLW')
+def getAll(sql, params=None):
+    resutlData = []
+    dbconnection = connect_to_mysql()
+    if not dbconnection:
+        logger.error('MySQL连接失败，无法检索涨幅4%以上数据')
+        return resutlData
     try:
-        if dbconnection:
-            cursor = dbconnection.cursor()
-
-            resutlData = select_data(cursor, sql)
-            cursor.close()
+        cursor = dbconnection.cursor()
+        resutlData = select_data(cursor, sql, params)
+        cursor.close()
     except Exception as ex:
+        logger.error(f'涨幅4%以上数据检索失败: {ex}')
         raise ex
     finally:
-        if dbconnection:
-            dbconnection.close()
+        dbconnection.close()
     return resutlData

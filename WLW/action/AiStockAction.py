@@ -5,7 +5,10 @@
 # @File : AiStockAction.py
 # @desc : Ai诊股处理
 import copy
+import configparser
 import json
+import os
+import sys
 from functools import partial
 from string import Template
 from typing import Dict, Any, List, Optional
@@ -22,6 +25,8 @@ from openai import OpenAI
 from WLW.StockBase import DateTimeUtils
 from WLW.Tools.CommonUtils import setQStandardItem, setQStandardItemPlateFund
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.BusyOverlay import busy_action
+from WLW.Tools.DialogEx import show_message
 from WLW.action import StockInfoAction, PlateFundAction, IncreaseFiveAction
 from WLW.action.MultiDailySortProxyModel import CustomProxyModel as StockCustomProxyModel
 from WLW.action.MultiPlateFundSortProxyModel import CustomProxyModel as PlateFundCustomProxyModel
@@ -75,11 +80,31 @@ SHOW_INCREASE_HEADER = [2, 3, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 AI_BATCH_SIZE = 13
 AI_MAX_SEND_COUNT = 13
 PAGE_SIZE = 11
-OLLAMA_BASE_URL= 'https://ai.lisibao.top/v1'
-# OLLAMA_BASE_URL = "http://192.168.56.100:11434/v1"
-# OLLAMA_BASE_URL = "http://192.168.1.17:11434/v1"
-OLLAMA_API_KEY = "sk-ollama-model-lisibao"
-OLLAMA_MODEL_NAME = "qwen2.5:1.5b-instruct"
+
+
+def _load_ai_config():
+    """优先环境变量，其次 config.ini [AI]，最后退回内置默认值"""
+    parser = configparser.ConfigParser()
+    candidates = [
+        os.path.join(os.getcwd(), '_internal', 'config', 'config.ini'),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                     '_internal', 'config', 'config.ini'),
+        os.path.join(getattr(sys, '_MEIPASS', ''), '_internal', 'config', 'config.ini'),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            parser.read(path, encoding='utf-8')
+            break
+
+    base_url = os.getenv('WLW_AI_BASE_URL') or parser.get('AI', 'base_url', fallback='https://ai.lisibao.top/v1')
+    api_key = os.getenv('WLW_AI_API_KEY') or parser.get('AI', 'api_key', fallback='sk-ollama-model-lisibao')
+    model_name = os.getenv('WLW_AI_MODEL') or parser.get('AI', 'model', fallback='qwen2.5:1.5b-instruct')
+    if api_key == 'sk-ollama-model-lisibao':
+        logger.warning('AI密钥使用的是代码内置默认值，建议改用环境变量 WLW_AI_API_KEY 或 config.ini [AI] 配置')
+    return base_url, api_key, model_name
+
+
+OLLAMA_BASE_URL, OLLAMA_API_KEY, OLLAMA_MODEL_NAME = _load_ai_config()
 
 # Prompt模板
 SYSTEM_PROMPT_TPL = Template("""
@@ -134,11 +159,12 @@ class ModelWorker(QThread):
         )
         self.model_type = OLLAMA_MODEL_NAME
         self._stop_flag = False
+        self._completion = None
 
     # 千问大模型执行
     def run(self):
         try:
-            completion = self.client.chat.completions.create(
+            self._completion = self.client.chat.completions.create(
                 model=self.model_type,
                 messages=self.messages,
                 # 通过 extra_body 设置 enable_thinking 开启思考模式
@@ -150,7 +176,7 @@ class ModelWorker(QThread):
             )
 
             full_response = ""
-            for chunk in completion:
+            for chunk in self._completion:
                 if self._stop_flag:
                     break
                 if not chunk.choices:
@@ -179,6 +205,12 @@ class ModelWorker(QThread):
 
     def stop(self):
         self._stop_flag = True
+        # 关闭流式响应，让 for 循环尽快退出
+        if self._completion is not None:
+            try:
+                self._completion.close()
+            except Exception:
+                pass
 
 # ====================== UI初始化 ======================
 def aiStockInitContent(windows, formWidget, optionType: str = '0'):
@@ -239,6 +271,7 @@ def aiStockInitContent(windows, formWidget, optionType: str = '0'):
         formWidget.input_box.setPlaceholderText('请输入你的问题...')
         formWidget.input_box.setFont(QFont("微软雅黑", 11))
         formWidget.send_btn = QPushButton('诊股')
+        formWidget.send_btn.setProperty('kind', 'primary')
         formWidget.send_btn.setFixedSize(75, 30)
         formWidget.send_btn.setStyleSheet("""
                 QPushButton {
@@ -293,6 +326,10 @@ def aiStockInitContent(windows, formWidget, optionType: str = '0'):
     nextIcon = QIcon()
     nextIcon.addPixmap(QPixmap("_internal/image/nextPage.svg"), QIcon.Mode.Normal, QIcon.State.Off)
     formWidget.aiStock_nextPlate.setIcon(nextIcon)
+    # 不再分页，隐藏页码和翻页按钮
+    formWidget.aiStock_PageNo.setVisible(False)
+    formWidget.aiStock_upPlate.setVisible(False)
+    formWidget.aiStock_nextPlate.setVisible(False)
     # 股票类型数据
     windows.showAiStockData = None
 
@@ -333,27 +370,14 @@ def ask_model(windows, formWidget):
             execFlag = True
 
         if msgContent:
-            msg = QMessageBox()
-            msg.setIcon(QMessageBox.Icon.NoIcon)
-            msg.setWindowTitle('AI诊股')
-            msg.setWindowIcon(QtGui.QIcon("_internal/image/wlw.svg"))
-            msg.setText(msgContent)
-            # 设置消息框大小
-            msg.setFixedSize(800, 800)  # 宽度800像素，高度800像素
-            # 添加确定按钮
-            if not execFlag:
-                msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-            else:
-                msg.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
-
-            # 可选：默认选中OK按钮
-            msg.setDefaultButton(QMessageBox.StandardButton.Ok)
-            ret = msg.exec()
-            # 判断：点击取消 → 终止；点击OK → 继续往下走
-            if ret == QMessageBox.StandardButton.Cancel:
+            confirmed = show_message(
+                formWidget, 'AI诊股', msgContent,
+                kind='question' if execFlag else 'info',
+                confirm=execFlag,
+                ok_text='继续' if execFlag else '确定')
+            if not confirmed:
                 return
-
-            if not execFlag and ret == QMessageBox.StandardButton.Ok:
+            if not execFlag:
                 return
 
         # 开始流式
@@ -385,10 +409,18 @@ def ask_model(windows, formWidget):
         # 显示初始等待信息
         formWidget.chat_display.setPlainText(f"思考中...\n已等待 0 秒")
 
+        # 上一次流式未结束就再次提问时，先停止旧线程，避免两个线程同时往同一控件写
+        old_worker = getattr(windows, 'worker', None)
+        if old_worker is not None:
+            old_worker.stop()
+            old_worker.wait(3000)
+            windows.worker = None
+
         windows.worker = ModelWorker(messages)
         windows._stream_started = False
         windows.worker.response_received.connect(partial(handle_response, windows, formWidget))
         windows.worker.error_occurred.connect(partial(handle_error, windows, formWidget))
+        windows.worker.finished.connect(partial(handle_finished, windows, formWidget))
         windows.worker.finished.connect(windows.worker.deleteLater)
         windows.worker.start()
     except Exception as e:
@@ -421,8 +453,7 @@ def handle_response(windows, formWidget, response_text: str):
         windows.is_streaming = False
         # 清空问题区域
         formWidget.input_box.clear()
-        # 处理完了，发送按钮可操作
-        formWidget.send_btn.setEnabled(True)
+        # 按钮保持禁用，等流式结束（finished）再恢复，避免并发发起第二次请求
         formWidget.chat_display.setPlainText(f"问题：{windows.user_input}\n"
                                              f"-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n"
                                              f"AI耗时 {windows.seconds_elapsed} 秒\n\n")
@@ -442,6 +473,14 @@ def handle_error(windows, formWidget, error_msg):
     formWidget.chat_display.setPlainText(f"[错误]\n请求失败: {error_msg}")
     # 处理完了，发送按钮可操作
     formWidget.send_btn.setEnabled(True)
+
+def handle_finished(windows, formWidget):
+    """流式结束（正常/报错/停止）后统一恢复按钮、释放线程引用"""
+    windows.timer.stop()
+    windows.is_streaming = False
+    windows._stream_started = False
+    formWidget.send_btn.setEnabled(True)
+    windows.worker = None
 
 # ====================== 下拉切换事件 ======================
 def on_aiStock_dataTypeContion_selection_change(currentIndex, formWigdet, windows):
@@ -489,6 +528,7 @@ def aiStockActionSetting(windows, formWidget):
     formWidget.aiStock_nextPlate.clicked.connect(partial(AddClickedStockPage, 'next', windows, formWidget))
 
 # 事件绑定 -- 检索
+@busy_action('正在检索数据')
 def AddClickedAiStockSubmit(windows, formWidget):
     # 数据绑定
     editAiStockTable(windows, formWidget)
@@ -499,27 +539,15 @@ def AddClickedNoticClear(windows, formWidget):
     except Exception as ex:
         logger.error(f'清除处理出错了：{str(ex)}', exc_info=True)
 
-# ====================== 分页逻辑 ======================
+# ====================== 数据展示：不再分页 ======================
 def get_page(cached_data: Optional[List], page: int, page_size: int) -> Dict[str, Any]:
-    if not cached_data:
-        return {
-            "data": [],
-            "current_page": page,
-            "page_size": page_size,
-            "total_items": 0,
-            "total_pages": 0
-        }
-    total = len(cached_data)
-    start = (page - 1) * page_size
-    end = start + page_size
-    paginated = cached_data[start:end]
-    total_pages = (total + page_size - 1) // page_size
+    total = len(cached_data) if cached_data else 0
     return {
-        "data": paginated,
-        "current_page": page,
-        "page_size": page_size,
+        "data": list(cached_data) if cached_data else [],
+        "current_page": 1,
+        "page_size": total,
         "total_items": total,
-        "total_pages": total_pages
+        "total_pages": 1
     }
 
 # 事件绑定 -- 翻页处理
@@ -530,7 +558,9 @@ def AddClickedStockPage(page_type: str, windows, formWidget):
         elif page_type == 'next':
             windows.current_AiStockPage += 1
         # 分页处理
-        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, 11)
+        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, _ai_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_AiStockPage = page_data["current_page"]
         # 数据类型
         currentIndex = formWidget.aiStock_dataTypeContion.currentIndex()
         # 涨停板
@@ -604,7 +634,9 @@ def getIncreaseFiveData(windows, formWidget, indexNo, hangQingDateFrom, hangQing
         # 页码初始化
         windows.current_AiStockPage = 1
         # 分页处理
-        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, 11)
+        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, _ai_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_AiStockPage = page_data["current_page"]
         # 数据显示处理
         showTableData(page_data, windows, formWidget, indexNo, 21, HEADER_INCREASE, SHOW_INCREASE_HEADER,
                       IncreaseCustomProxyModel())
@@ -666,7 +698,7 @@ def getPlateFundData(windows, formWidget, activateType, hyType, indexNo, hangQin
         # 页码初始化
         windows.current_AiStockPage = 1
         # 分页处理
-        data = get_page(windows.showAiStockData, windows.current_AiStockPage, 11)
+        data = get_page(windows.showAiStockData, windows.current_AiStockPage, _ai_page_size(windows))
         # 数据显示处理
         showTableData(data, windows, formWidget, indexNo, 18, HEADER_PLATE_FUND, SHOW_PLATE_FUND_HEADER,
                       PlateFundCustomProxyModel())
@@ -703,7 +735,9 @@ def getStockData(windows, formWidget, indexNo, saleDayFrom, saleDayTo, stockNo, 
         # 页码初始化
         windows.current_AiStockPage = 1
         # 分页处理
-        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, 11)
+        page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, _ai_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_AiStockPage = page_data["current_page"]
         # 数据显示处理
         showTableData(page_data, windows, formWidget, indexNo, 19, HEADER_DAILY_LIMIT, SHOW_DAILY_LIMIT_HEADER,
                       StockCustomProxyModel())
@@ -718,6 +752,24 @@ def getStockData(windows, formWidget, indexNo, saleDayFrom, saleDayTo, stockNo, 
     StockInfoAction.setingStockTable(formWidget.aiStock_Table)
 
 # ====================== 表格渲染（统一入口） ======================
+def _ai_page_size(windows):
+    return int(getattr(windows, 'ai_page_size', 11))
+
+
+def _resize_ai_page(new_size, windows, formWidget, indexNo, simCount, headerTitles,
+                   showHeaderLables, proxy_cls):
+    old_size = _ai_page_size(windows)
+    if new_size <= old_size:
+        return
+    start = max(0, (int(getattr(windows, 'current_AiStockPage', 1)) - 1) * old_size)
+    windows.ai_page_size = int(new_size)
+    windows.current_AiStockPage = start // int(new_size) + 1
+    page_data = get_page(windows.showAiStockData, windows.current_AiStockPage, int(new_size))
+    windows.current_AiStockPage = page_data["current_page"]
+    showTableData(page_data, windows, formWidget, indexNo, simCount, headerTitles,
+                  showHeaderLables, proxy_cls())
+
+
 def showTableData(page_data: dict, windows, formWidget, indexNo, simCount, headerTitles, showHeaderLables, customSortmodel):
     # ListView model 4Row 3 coloumn
     windows.aiStockModel = QStandardItemModel(0, simCount)
@@ -745,7 +797,7 @@ def showTableData(page_data: dict, windows, formWidget, indexNo, simCount, heade
                                 std_item.setForeground(QColor("red"))
                             else:
                                 std_item.setForeground(QColor("#009455"))
-                        except:
+                        except Exception:
                             pass
                     elif col_idx == 5:  # 最新价
                         std_item.setForeground(QColor("red"))
@@ -776,7 +828,7 @@ def showTableData(page_data: dict, windows, formWidget, indexNo, simCount, heade
                                 std_item.setForeground(QColor("red"))
                             else:
                                 std_item.setForeground(QColor("#009455"))
-                        except:
+                        except Exception:
                             pass
                     # ✅ 加粗：F封板时间、L封板时间
                     elif col_idx in (10,):
@@ -806,7 +858,7 @@ def showTableData(page_data: dict, windows, formWidget, indexNo, simCount, heade
                                 std_item.setForeground(QColor("red"))
                             else:
                                 std_item.setForeground(QColor("#009455"))
-                        except:
+                        except Exception:
                             pass
                     # ✅ 加粗：F封板时间、L封板时间
                     elif col_idx in (14, 16):
@@ -816,43 +868,18 @@ def showTableData(page_data: dict, windows, formWidget, indexNo, simCount, heade
 
                     row_items.append(std_item)
             windows.aiStockModel.appendRow(row_items)
-    # 页码格式化
-    formWidget.aiStock_PageNo.setText(f' 第 {page_data["current_page"]} 页 ')
-    if page_data["current_page"] == 1:
-        # 第一页时，上一页按钮不显示【setVisible(True)】
-        formWidget.aiStock_upPlate.setVisible(False)
-        nextFlag = True
-        if len(windows.showAiStockData) <= 11:
-            nextFlag = False
-        formWidget.aiStock_nextPlate.setVisible(nextFlag)
-
-    elif page_data["current_page"] == page_data["total_pages"]:
-        # 最后一页时，下一页按钮不显示【setVisible(True)】
-        formWidget.aiStock_upPlate.setVisible(True)
-        formWidget.aiStock_nextPlate.setVisible(False)
-
-    else:
-        formWidget.aiStock_upPlate.setVisible(True)
-        formWidget.aiStock_nextPlate.setVisible(True)
+    # 无分页：一次性显示全部数据，页码与翻页按钮全部隐藏
+    formWidget.aiStock_PageNo.setText('')
+    formWidget.aiStock_PageNo.setVisible(False)
+    formWidget.aiStock_upPlate.setVisible(False)
+    formWidget.aiStock_nextPlate.setVisible(False)
 
     customSortmodel.setSourceModel(windows.aiStockModel)
     formWidget.aiStock_Table.setModel(customSortmodel)
     # data 显示
     formWidget.aiStock_Table.setVisible(True)
 
-    # ===================== 新增：连续行号 =======================================================
-    page_no = page_data["current_page"]
-    page_size = page_data["page_size"]
-    offset = (page_no - 1) * page_size
+    # 无分页，行号从 1 连续到最后一行
     v_header = formWidget.aiStock_Table.verticalHeader()
     if hasattr(v_header, "setStartOffset"):
-        logger.info(f"page_no: {page_no}, page_size: {page_size}, offset: {offset}")
-        v_header.setStartOffset(offset)
-    # ==========================================================================================
-
-# 事件绑定 -- 清除按钮事件
-def AddClickedNoticClear(windows, formWidget):
-    try:
-        aiStockInitContent(windows, formWidget, '1')
-    except Exception as ex:
-        logger.error(f'清除处理出错了：{str(ex)}')
+        v_header.setStartOffset(0)

@@ -10,8 +10,9 @@ a = Analysis(
     datas=[
         ('_internal\\config\\config.ini', 'config\\'),
         ('_internal\\config\\db_config.json', 'config\\'),
+        # ('_internal\\config\\wlw.db', 'config\\'),
         # ('_internal\\LOG', 'LOG'),
-        ('_internal\\db', 'db'),
+        # ('_internal\\db', 'db'),
         ('_internal\\chart\\*', 'WLW\\action\\chart'),
         ('WebView\\bin\\*', 'WLW\\WebView\\bin'),
         ('_internal\\image\\*', 'image'),
@@ -74,8 +75,8 @@ exe = EXE(
     name='WLW',
     debug=False,
     bootloader_ignore_signals=False,
-    strip=True,
-    upx=True,
+    strip=False,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,# 如果需要控制台，改为True

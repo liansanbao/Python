@@ -1,9 +1,25 @@
 import datetime
 
-import pandas as pd
-
 from WLW.Tools.LoggingEx import logger
 from WLW.model import ChinaHolidaysModel
+
+# 当前年度（1月时上一年的节假日也需要，避免跨年误判）
+def holidayYears() -> list:
+    today = datetime.date.today()
+    years = [today.year]
+    if today.month == 1:
+        years.insert(0, today.year - 1)
+    return years
+
+# 读取法定节假日（YYYYMMDD 列表）
+def loadHolidays() -> list:
+    holidays = []
+    for year in holidayYears():
+        try:
+            holidays.extend([row[2] for row in ChinaHolidaysModel.getData(str(year))])
+        except Exception as ex:
+            logger.error(f'读取{year}年节假日失败: {ex}')
+    return holidays
 
 '''
 中国法定节假日：
@@ -28,18 +44,14 @@ hms_format_M = '%H:%M:%S'
 
 # 股市营业日取得，YYYYMMDD
 def saleDate():
-    # 股市营业开始时间
-    sale_am_ed = '090000'
     # 股市营业结束时间
     sale_pm_ed = '150000'
     # 现在日期和时刻
     nowDateTimeDay = nowDateTime()
     # 现在时刻
     nowTime = nowDateTimeDay.strftime(hms_format)
-    # 现在日期
-    nowDate = nowDateTimeDay.strftime(ymd_format)
     # 节假日
-    historyHolidays = [row[2] for row in ChinaHolidaysModel.getData('2025')]
+    historyHolidays = loadHolidays()
 
     # 营业时刻结束之前的，取前一天日期
     if nowTime <= sale_pm_ed:
@@ -63,7 +75,7 @@ def plateSaleDate():
     # 现在日期和时刻
     nowDateTimeDay = nowDateTime()
     # 节假日
-    historyHolidays = [row[2] for row in ChinaHolidaysModel.getData('2025')]
+    historyHolidays = loadHolidays()
 
     # 取节假日之外的日期（星期六，取周日，节假日）
     while True:
@@ -76,7 +88,7 @@ def plateSaleDate():
 # 股市营业日取得，YYYYMMDD
 def saleHistoryDate(historyDay: str = ''):
     # 节假日
-    historyHolidays = [row[2] for row in ChinaHolidaysModel.getData('2025')]
+    historyHolidays = loadHolidays()
 
     if historyDay == '':
         nowDate = nowDateTime()
@@ -150,7 +162,6 @@ def nowDate():
     return datetime.date.today()
 
 # 今日日期,return hhmmss
-@staticmethod
 def nowDateTime():
     return datetime.datetime.today()
 
@@ -158,7 +169,7 @@ def isBusinessDay(todayStr:str = '20200101', paraHistoryHolidays: list = None):
     if paraHistoryHolidays == None:
         # print(f'paraHistoryHolidays: {paraHistoryHolidays}')
         # 节假日
-        paraHistoryHolidays = [row[2] for row in ChinaHolidaysModel.getData('2025')]
+        paraHistoryHolidays = loadHolidays()
 
     today = datetime.datetime.strptime(todayStr, '%Y%m%d')
     week = today.weekday()
@@ -190,66 +201,6 @@ def BusinessDays(year:int = 2025):
             result[startDay] = monthDays
     except Exception as ex:
         logger.error(ex)
-
-    return result
-
-def BusinessWeeks(self, year:int = 2025):
-    result = pd.DataFrame
-    try:
-        if year == '' or year == None:
-            year = datetime.date.today().year
-
-        months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        weekDay = []
-        for month in months:
-            startDay = datetime.date(year, month, 1).strftime('%Y%m')
-            if month == 12:
-                historyDateTime = datetime.date(year + 1, 1, 1) - datetime.timedelta(days=1)
-            else:
-                historyDateTime = datetime.date(year, month + 1, 1) - datetime.timedelta(days=1)
-
-            maxDay = int(historyDateTime.strftime('%d')) + 1
-            # monthDays = [datetime.date(year, month, day).strftime('%Y%m%d') for day in range(1, maxDay)]
-            monthDays = [datetime.date(year, month, day).strftime('%Y%m%d') for day in range(1, maxDay) if
-                         isBusinessDay(todayStr=datetime.date(year, month, day).strftime('%Y%m%d'))]
-
-            condtionYear = 0
-            condtionWeek = 0
-            days = []
-            lastDay = monthDays[-1]
-            for day in monthDays:
-                today = datetime.datetime.strptime(day, '%Y%m%d').isocalendar()
-                # 判断条件赋值
-                if condtionYear == 0 and condtionWeek == 0:
-                    condtionYear = today.year
-                    condtionWeek = today.week
-                    days.append(int(day))
-                    continue
-
-                if condtionYear == today.year:
-                    if condtionWeek == today.week:
-                        days.append(int(day))
-                    else:
-                        weekDay.append([condtionYear, condtionWeek, min(days), max(days)])
-                        condtionWeek = today.week
-                        days.clear()
-                        days.append(int(day))
-                else:
-                    weekDay.append([condtionYear, condtionWeek, min(days), max(days)])
-                    condtionYear = today.year
-                    condtionWeek = today.week
-                    days.clear()
-                    days.append(int(day))
-                # print(day, today.week, today.weekday, today.year)
-                # 最后一周
-                if day == lastDay:
-                    weekDay.append([condtionYear, condtionWeek, min(days), max(days)])
-
-            # print(f'月初{startDay}， 月底{historyDateTime.strftime(ymd_format)}', monthDays)
-        result = pd.DataFrame(weekDay)
-        result.columns = ['年度', '第*周', '营业开始日', '营业终了日']
-    except Exception as ex:
-        logger.error(f'BusinessWeeks 出错了: {ex}')
 
     return result
 

@@ -15,20 +15,24 @@ class BaseProxyModel(QSortFilterProxyModel):
         return val
 
     def convertOtherStr(self, keyStr: str = ''):
-        if keyStr == '-' or keyStr == '':
+        if keyStr == '-' or keyStr == '' or keyStr is None:
             return float(0)
         """解析带单位的数值字符串为浮点数"""
-        s = keyStr.strip().replace(',', '')
-        if '亿' in s:
-            return float(s.replace('亿', '')) * 1e8
-        elif '万' in s:
-            return float(s.replace('万', '')) * 1e4
-        elif '元' in s:
-            return float(s.replace('元', ''))
-        elif '%' in s:
-            return float(s.replace('%', ''))
-        elif '次' in s:
-            return float(s.replace('次', ''))
-        else:
-            return float(s)
+        try:
+            s = str(keyStr).strip().replace(',', '')
+            if '亿' in s:
+                return float(s.replace('亿', '')) * 1e8
+            elif '万' in s:
+                return float(s.replace('万', '')) * 1e4
+            elif '元' in s:
+                return float(s.replace('元', ''))
+            elif '%' in s:
+                return float(s.replace('%', ''))
+            elif '次' in s:
+                return float(s.replace('次', ''))
+            else:
+                return float(s)
+        except (TypeError, ValueError):
+            # 出现“首板”“暂无”等非数字文本时按 0 处理，避免排序时抛异常
+            return float(0)
         # return keyStr.replace('%', '').replace('亿', '').replace('万', '').replace('元', '')

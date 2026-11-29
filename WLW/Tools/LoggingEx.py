@@ -10,6 +10,8 @@ import logging
 import os
 from logging.handlers import RotatingFileHandler
 
+from WLW.Tools.AppPaths import configPath, resolvePath
+
 '''
 Filename：指定路径的文件。这里使用了+—name—+是将log命名为当前py的文件名
 Format：设置log的显示格式（即在文档中看到的格式）。分别是时间+当前文件名+log输出级别+输出的信息
@@ -21,10 +23,10 @@ Filemode： log打开模式
 
 # 读取配置文件
 config = configparser.ConfigParser()
-config.read('./_internal/config/config.ini', 'utf-8')  # 确保config.ini文件存在
+config.read(configPath(), 'utf-8')  # 确保config.ini文件存在
 
 # 获取日志配置（带默认值）
-log_dir = config.get('LOGGING', 'log_dir', fallback='_internal\\log')
+log_dir = resolvePath(config.get('LOGGING', 'log_dir', fallback='_internal/LOG'))
 max_size = config.getint('LOGGING', 'max_bytes', fallback=5*1024*1024)
 backup_count = config.getint('LOGGING', 'backup_count', fallback=3)
 log_level = config.get('LOGGING', 'level', fallback='INFO').upper()

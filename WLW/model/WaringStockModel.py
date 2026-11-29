@@ -29,37 +29,43 @@ def getWaringStockWLWData(waringStockCondition):
                 """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     if waringStockCondition:
         # 个股日期From
         if conditionString(waringStockCondition.cDateFrom):
-            where_sql += f" AND strftime('%Y%m%d', NSIQ.C_DATE) >= '{waringStockCondition.cDateFrom}'"
+            where_sql += " AND strftime('%Y%m%d', NSIQ.C_DATE) >= ?"
+            params.append(str(waringStockCondition.cDateFrom))
         # 个股日期To
         if conditionString(waringStockCondition.cDateTo):
-            where_sql += f" AND strftime('%Y%m%d', NSIQ.C_DATE) <= '{waringStockCondition.cDateTo}'"
+            where_sql += " AND strftime('%Y%m%d', NSIQ.C_DATE) <= ?"
+            params.append(str(waringStockCondition.cDateTo))
 
         # 股票No
         if conditionString(waringStockCondition.waringStockNo):
-            where_sql += f" AND NSIQ.STOCK_NO LIKE '%{waringStockCondition.waringStockNo}%'"
+            where_sql += " AND NSIQ.STOCK_NO LIKE ?"
+            params.append(f"%{waringStockCondition.waringStockNo}%")
 
         # 股票名称
         if conditionString(waringStockCondition.waringStockName):
-            where_sql += f" AND NSIQ.STOCK_NA LIKE '%{waringStockCondition.waringStockName}%'"
+            where_sql += " AND NSIQ.STOCK_NA LIKE ?"
+            params.append(f"%{waringStockCondition.waringStockName}%")
 
         # 风险种类
         if conditionString(waringStockCondition.waringStockType) and waringStockCondition.waringStockType != 0:
-            where_sql += f" AND NSIQ.STOCK_TYPE LIKE '%{waringStockCondition.waringStockType}%'"
+            where_sql += " AND NSIQ.STOCK_TYPE LIKE ?"
+            params.append(f"%{waringStockCondition.waringStockType}%")
 
         # 所属行业
         if conditionString(waringStockCondition.waringHangYe):
-            where_sql += f" AND NSIQ.SUO_SHU_HANG_YE LIKE '%{waringStockCondition.waringHangYe}%'"
+            where_sql += " AND NSIQ.SUO_SHU_HANG_YE LIKE ?"
+            params.append(f"%{waringStockCondition.waringHangYe}%")
 
 
     # 检索SQL文
     select_sql = show_sql + where_sql + waringStockCondition.orderByOption
-    # print(f'检索SQL：{select_sql}')
-    logger.info(f'select_sql : {select_sql}')
+    logger.info(f'select_sql : {select_sql}，参数：{params}')
 
-    return db.process_stock_data_select(select_sql)
+    return db.process_stock_data_select(select_sql, params)
 
 def conditionString(strValue : str = ''):
     if strValue == None or strValue == '':

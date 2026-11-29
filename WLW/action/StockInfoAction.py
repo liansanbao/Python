@@ -27,6 +27,8 @@ from WLW.action.RowMenuAction import create_menu
 from WLW.model import StockInfoModel
 from WLW.model.StockInfoCondition import StockInfoCondition
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.BusyOverlay import busy_action
+from WLW.Tools.UiTheme import fit_table_columns
 
 # 获取当前脚本的绝对路径
 script_path = os.path.abspath(__file__)
@@ -125,6 +127,10 @@ def stockInfoInitContent(windows, formWidget):
     nextIcon = QIcon()
     nextIcon.addPixmap(QPixmap("_internal/image/nextPage.svg"), QIcon.Mode.Normal, QIcon.State.Off)
     formWidget.nextStockPage.setIcon(nextIcon)
+    # 不再分页，隐藏页码和翻页按钮
+    formWidget.plateStockNo.setVisible(False)
+    formWidget.upStockPage.setVisible(False)
+    formWidget.nextStockPage.setVisible(False)
 
     # 设置行右键菜单功能
     if formWidget.passKey == 'WLW':
@@ -174,6 +180,24 @@ def stockInfoActionSetting(windows, formWidget):
     # 事件绑定 -- 下一页
     formWidget.nextStockPage.clicked.connect(partial(AddClickedStockPage, 'next', windows, formWidget))
 
+def _stock_page_size(windows):
+    return int(getattr(windows, 'stock_page_size', 20))
+
+
+def _resize_stock_page(new_size, windows, formWidget):
+    """窗口放大后按新的每页条数重排当前页，缩小不处理。"""
+    old_size = _stock_page_size(windows)
+    if new_size <= old_size:
+        return
+    start = max(0, (int(getattr(windows, 'current_StockPage', 1)) - 1) * old_size)
+    windows.stock_page_size = int(new_size)
+    windows.current_StockPage = start // int(new_size) + 1
+    data = get_page(windows.showStockData, windows.current_StockPage, int(new_size))
+    windows.current_StockPage = data["current_page"]
+    showTableData(data, windows, formWidget)
+    setingStockTable(formWidget.showStockTable)
+
+
 # 事件绑定 -- 翻页处理
 def AddClickedStockPage(type, windows, formWigdet):
     try:
@@ -182,7 +206,9 @@ def AddClickedStockPage(type, windows, formWigdet):
         elif type == 'next':
             windows.current_StockPage += 1
         # 分页处理
-        data = get_page(windows.showStockData, windows.current_StockPage, 20)
+        data = get_page(windows.showStockData, windows.current_StockPage, _stock_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_StockPage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWigdet)
         # 表格设定
@@ -221,7 +247,7 @@ def showTableData(data, windows, formWigdet):
                             std_item.setForeground(QColor("red"))
                         else:
                             std_item.setForeground(QColor("#009455"))
-                    except:
+                    except Exception:
                         pass
                 elif col_idx == 5:  # 最新价
                     std_item.setForeground(QColor("red"))
@@ -233,53 +259,31 @@ def showTableData(data, windows, formWigdet):
 
                 row_items.append(std_item)
             windows.stockModel.appendRow(row_items)
-    # 页码格式化
-    formWigdet.plateStockNo.setText(f' 第 {data["current_page"]} 页 ')
-    if data["current_page"] == 1:
-        # 第一页时，上一页按钮不显示【setVisible(True)】
-        formWigdet.upStockPage.setVisible(False)
-        nextFlag = True
-        if len(windows.showStockData) <= 20:
-            nextFlag = False
-        formWigdet.nextStockPage.setVisible(nextFlag)
-
-    elif data["current_page"] == data["total_pages"]:
-        # 最后一页时，下一页按钮不显示【setVisible(True)】
-        formWigdet.upStockPage.setVisible(True)
-        formWigdet.nextStockPage.setVisible(False)
-
-    else:
-        formWigdet.upStockPage.setVisible(True)
-        formWigdet.nextStockPage.setVisible(True)
+    # 无分页：一次性显示全部数据，页码与翻页按钮全部隐藏
+    formWigdet.plateStockNo.setText('')
+    formWigdet.plateStockNo.setVisible(False)
+    formWigdet.upStockPage.setVisible(False)
+    formWigdet.nextStockPage.setVisible(False)
 
     # 自定义排序Model
     customSortModel = CustomProxyModel()
     customSortModel.setSourceModel(windows.stockModel)
     formWigdet.showStockTable.setModel(customSortModel)
 
-    # ===================== 新增：连续行号 =======================================================
-    page_no = data["current_page"]
-    page_size = data["page_size"]
-    offset = (page_no - 1) * page_size
+    # 无分页，行号从 1 连续到最后一行
     v_header = formWigdet.showStockTable.verticalHeader()
     if hasattr(v_header, "setStartOffset"):
-        logger.info(f"page_no: {page_no}, page_size: {page_size}, offset: {offset}")
-        v_header.setStartOffset(offset)
-    # ==========================================================================================
+        v_header.setStartOffset(0)
 
-# 分页处理
+# 数据展示：不再分页，一次性返回全部数据
 def get_page(cached_data, page: int, page_size: int) -> Dict[str, Any]:
-    total = len(cached_data)
-    start = (page - 1) * page_size
-    end = start + page_size
-    paginated = cached_data[start:end]
-
+    total = len(cached_data) if cached_data else 0
     return {
-        "data": paginated,
-        "current_page": page,
-        "page_size": page_size,
+        "data": list(cached_data) if cached_data else [],
+        "current_page": 1,
+        "page_size": total,
         "total_items": total,
-        "total_pages": (total + page_size - 1) // page_size
+        "total_pages": 1
     }
 
 # 事件绑定 -- 清除按钮事件
@@ -296,13 +300,8 @@ def addClickedStockPreview(windows, formWidget):
     except Exception as ex:
         logger.error(f'addClickedStockDialog:{str(ex)}')
 
-# 删除 PDF/chart/Png 文件
+# 删除临时图表文件（PDF 为用户导出成果，保留）
 def deleteFile():
-    # 确认存放PDF文件的目录是否存在
-    pdf_file = f'{dir_path}/PDF'
-    if os.path.exists(pdf_file):
-        remove_files_with_progress(pdf_file)
-
     # 确认存放chart文件的目录是否存在
     pdf_file = f'{dir_path}/chart'
     if os.path.exists(pdf_file):
@@ -327,6 +326,7 @@ def remove_files_with_progress(folder_path, exce: list = []):
             logger.info(f'{file_path.name} 已删除！')
 
 # 事件绑定 -- 检索
+@busy_action('正在检索数据')
 def AddClickedStockSubmit(windows, formWidget):
     # 数据绑定
     editStockTable(windows, formWidget)
@@ -398,7 +398,9 @@ def getStockData(windows, formWidget):
         # 页码初始化
         windows.current_StockPage = 1
         # 分页处理
-        data = get_page(windows.showStockData, windows.current_StockPage, 20)
+        data = get_page(windows.showStockData, windows.current_StockPage, _stock_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_StockPage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWidget)
     else:
@@ -536,6 +538,7 @@ def setingStockTable(tableView):
 
     # 禁止列宽调整
     tableView.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+    fit_table_columns(tableView)
     tableView.horizontalHeader().setSectionsMovable(False)
     # 获取列宽 用来手动调节每列列宽
     # tableView.horizontalHeader().sectionResized.connect(

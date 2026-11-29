@@ -11,7 +11,7 @@ from functools import partial
 import pandas
 from PyQt6.QtCore import Qt, QUrl, QTimer
 from PyQt6.QtGui import QStandardItemModel, QStandardItem, QIcon, QPixmap, QColor, QFont
-from PyQt6.QtWidgets import QMainWindow, QAbstractItemView, QStatusBar, QTreeView
+from PyQt6.QtWidgets import QMainWindow, QAbstractItemView, QStatusBar, QTreeView, QHeaderView
 from pyecharts.charts import Bar, Pie, Line
 from pyecharts import options as opts
 from pyecharts.globals import CurrentConfig
@@ -22,6 +22,7 @@ from WLW.WebView.QWebViewEx import FunctionMW
 from WLW.action.WebEngineViewEx import WebEngineView
 from WLW.ComplexLayoutPDF import ComplexLayoutPDF
 from WLW.Ui_mainCapitalDialog import Ui_mainCapitalDialog
+from WLW.Tools.UiTheme import apply_theme, fit_table_columns
 from WLW.model import StockInfoModel
 
 # 获取当前脚本的绝对路径
@@ -37,8 +38,12 @@ def create_page(windows, formWidget):
         windows.second = QMainWindow()
         windows.stockDialog = Ui_mainCapitalDialog()
         windows.stockDialog.setupUi(windows.second)
+        apply_theme(windows.second)
         # 按钮名称切换
         windows.stockDialog.allSshyCharts.setText('所有主题')
+        windows.stockDialog.allSshyCharts.setProperty('kind', 'soft')
+        windows.stockDialog.allSshyCharts.style().unpolish(windows.stockDialog.allSshyCharts)
+        windows.stockDialog.allSshyCharts.style().polish(windows.stockDialog.allSshyCharts)
         # 所有行业饼图地址
         windows.pieOfsshyPath = ''
         # 单一行业条形图地址
@@ -85,6 +90,10 @@ def onSelectionChanged(windows, formWidget):
                 indexes[0]).text()
             # 行业还是个股
             if stockNo == '':
+                # 单击主题时自动展开，直接露出该主题下的个股
+                topicIndex = indexes[0]
+                if not windows.stockDialog.mainCapitalTree.isExpanded(topicIndex):
+                    windows.stockDialog.mainCapitalTree.expand(topicIndex)
                 windows.stockDialog.nav_option.setText(f'涨停主题：{windows.ChartSuoShuHangYe}')
                 isShowType = False
                 windows.stockDialog.verticalLayout.removeWidget(windows.stockInfoBrowser)
@@ -317,7 +326,7 @@ def historyFromStock(windows, formWidget, stockNo:str='', suoShuHangYe:str=''):
                                     std_item.setForeground(QColor("red"))
                                 else:
                                     std_item.setForeground(QColor("#009455"))
-                            except:
+                            except Exception:
                                 pass
                         # ✅ 加粗：F封板时间、L封板时间
                         elif col_idx in (12, 13):
@@ -335,24 +344,6 @@ def historyFromStock(windows, formWidget, stockNo:str='', suoShuHangYe:str=''):
 
 # 涨停板分类显示--数据显示设定
 def setingDialogStockTable(tableView):
-    # 设置行选择颜色 (新增部分)
-    selection_color = "#2a82da"  # 选择时的蓝色背景
-    hover_color = "#ddeeff"  # 鼠标悬停时的浅蓝色
-    text_color = "#ffffff"  # 选择时的白色文字
-
-    tableView.setStyleSheet(f"""
-                QTableView::item:selected {{
-                    background-color: {selection_color};
-                    color: {text_color};
-                }}
-                QTableView::item:hover {{
-                    background-color: {hover_color};
-                }}
-            """)
-
-    # 设置样式表添加边框
-    tableView.horizontalHeader().setStyleSheet(
-        "QHeaderView::section { border: 1px solid black; }")
     tableView.verticalHeader().setDefaultSectionSize(30)  # 设置默认行高为30像素（可选）
     tableView.horizontalHeader().setSectionsClickable(True)  # 设置列头可点击（可选）
     tableView.verticalHeader().setSectionsClickable(True)  # 设置行头可点击（可选）
@@ -384,8 +375,10 @@ def setingDialogStockTable(tableView):
 
     # 启用数据排序和过滤
     tableView.setSortingEnabled(True)
-    # 设置表格为整行选择 QAbstractItemView.SelectionBehavior(1) 单元格选中：QAbstractItemView.SelectionBehavior(0) 列选中：QAbstractItemView.SelectionBehavior(2)
+    # 设置表格为整行选择
     tableView.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    # 列宽随窗口宽度等比适配，表头文字与内容都不再被裁切
+    fit_table_columns(tableView)
 
 # 由股票No或者所属行业查询股票历史轨迹
 def historyFromStockLine(windows, formWidget, stockNo:str='', suoShuHangYe:str=''):
@@ -491,11 +484,11 @@ def initStockDialog(windows, formWidget):
 
     # 窗体标题设置
     windows.second.setWindowTitle('涨停板')
-    # 窗体固定大小， 最大化无效
+    # 允许缩放与最大化（原来的固定大小提示会锁死窗口）
     windows.second.setWindowFlags(
-        Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint | Qt.WindowType.MSWindowsFixedSizeDialogHint);
-    # 关闭窗口右下角拖动按钮
-    windows.second.setStatusBar(QStatusBar().setSizeGripEnabled(False))
+        Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
+        | Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
+    windows.second.setMinimumSize(1400, 700)
     windows.ChartSuoShuHangYe = 'all'
     # TreeView设定
     initMCDTreeView(windows, formWidget)
@@ -538,10 +531,10 @@ def initMCDTreeView(windows, formWidget):
         rootItem.appendRow([suoShuHangYeQS, suoShuHangYeQS_total])
 
     windows.stockDialog.mainCapitalTree.setModel(treeModel)
-    windows.stockDialog.mainCapitalTree.setColumnWidth(0, 110)
-    windows.stockDialog.mainCapitalTree.setColumnWidth(1, 40)
-    windows.stockDialog.mainCapitalTree.setColumnWidth(2, 45)
-    windows.stockDialog.mainCapitalTree.setColumnWidth(3, 45)
+    windows.stockDialog.mainCapitalTree.setColumnWidth(0, 148)
+    windows.stockDialog.mainCapitalTree.setColumnWidth(1, 42)
+    windows.stockDialog.mainCapitalTree.setColumnWidth(2, 54)
+    windows.stockDialog.mainCapitalTree.setColumnWidth(3, 72)
     windows.stockDialog.mainCapitalTree.setColumnWidth(4, 7)
     windows.stockDialog.mainCapitalTree.setColumnWidth(5, 7)
     windows.stockDialog.mainCapitalTree.setColumnWidth(6, 7)
@@ -553,6 +546,11 @@ def initMCDTreeView(windows, formWidget):
     windows.stockDialog.mainCapitalTree.setColumnHidden(6, True)
     windows.stockDialog.mainCapitalTree.setColumnHidden(7, True)
     windows.stockDialog.mainCapitalTree.setColumnHidden(8, True)
+    # 主题列宽度保证表头文字完整；数量/价格/涨幅列保持紧凑
+    header = windows.stockDialog.mainCapitalTree.header()
+    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+    for col in (1, 2, 3):
+        header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
     # 禁止拖动
     windows.stockDialog.mainCapitalTree.setDragEnabled(False)
     windows.stockDialog.mainCapitalTree.setAcceptDrops(False)
@@ -562,20 +560,8 @@ def initMCDTreeView(windows, formWidget):
     # 禁止编辑
     windows.stockDialog.mainCapitalTree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
-    # 设置行选择颜色 (新增部分)
-    selection_color = "#2a82da"  # 选择时的蓝色背景
-    hover_color = "#ddeeff"  # 鼠标悬停时的浅蓝色
-    text_color = "#ffffff"  # 选择时的白色文字
-
-    windows.stockDialog.mainCapitalTree.setStyleSheet(f"""
-                        QTreeView::item:selected {{
-                            background-color: {selection_color};
-                            color: {text_color};
-                        }}
-                        QTreeView::item:hover {{
-                            background-color: {hover_color};
-                        }}
-                    """)
+    # 分类树沿用主界面主题：浅色选中、悬停反馈，不再单独覆盖为深蓝
+    windows.stockDialog.mainCapitalTree.setStyleSheet('')
 
 # 分类显示画面事件绑定
 def actionStockDialog(windows, formWidget):

@@ -6,9 +6,20 @@
 # @desc : sqlite数据库操作
 import os
 import sqlite3
+import threading
 from typing import List, Tuple
 
+from WLW.Tools.AppPaths import dbPath
 from WLW.Tools.LoggingEx import logger
+
+
+def _locked(method):
+    """给 SQLiteDB 的公共入口加可重入锁，避免后台同步线程与 UI 线程共用连接互相干扰"""
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 class DatabaseHandler:
     STOCK_INFO_WLW = """
@@ -212,11 +223,15 @@ class DatabaseHandler:
     }
 
 class SQLiteDB:
+    # 所有实例共享一把锁：各 model 各自 new 了 SQLiteDB，但操作的是同一个库文件
+    _global_lock = threading.RLock()
+
     # def __init__(self, db_path: str = './_internal/db/wlw.db'): Develop
-    def __init__(self, db_path: str='./_internal/config/wlw.db'):
-        self.db_path = db_path
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path or dbPath()
         self.connection = None
         self.in_transaction = False
+        self._lock = SQLiteDB._global_lock
         self.initialize()
 
     def initialize(self):
@@ -278,7 +293,9 @@ class SQLiteDB:
             self.connection.execute("ROLLBACK")
             self.in_transaction = False
 
-    def execute_query(self, query: str, params: Tuple = None) -> bool:
+    @_locked
+    def execute_query(self, query: str, params: Tuple = None, commit: bool = True) -> bool:
+        cursor = None
         try:
             self.begin_transaction()
             cursor = self.connection.cursor()
@@ -286,7 +303,8 @@ class SQLiteDB:
                 cursor.execute(query, params)
             else:
                 cursor.execute(query)
-            self.commit_transaction()
+            if commit:
+                self.commit_transaction()
             return True
         except sqlite3.Error as e:
             self.rollback_transaction()
@@ -296,17 +314,20 @@ class SQLiteDB:
             if cursor:
                 cursor.close()
 
-    def batch_insert(self, table: str, columns: List[str], data: List[Tuple]) -> bool:
+    @_locked
+    def batch_insert(self, table: str, columns: List[str], data: List[Tuple], commit: bool = True) -> bool:
         placeholders = ",".join(["?"] * len(columns))
         columns_str = ",".join(columns)
         query = f"INSERT INTO {table} ({columns_str}) VALUES ({placeholders})"
 
+        cursor = None
         try:
             self.begin_transaction()
             cursor = self.connection.cursor()
             logger.info(f"表({table})数据登录：{query}")
             cursor.executemany(query, data)
-            self.commit_transaction()
+            if commit:
+                self.commit_transaction()
             return True
         except sqlite3.Error as e:
             self.rollback_transaction()
@@ -323,26 +344,21 @@ class SQLiteDB:
             logger.error(f"_execute_db_operations_数据库操作异常: {e}")
             return False
 
-    def delete_by_condition(self, table: str, condition: str) -> bool:
+    def delete_by_condition(self, table: str, condition: str, commit: bool = True) -> bool:
         query = f"DELETE FROM {table} WHERE {condition}"
         logger.info(f'DELETE {table}: {query}')
-        return self.execute_query(query)
+        return self.execute_query(query, commit=commit)
 
     def _execute_db_operations(self, table_name, condition, columns, data_list):
         try:
-            # 先删除旧数据
+            # 先删除旧数据（不提交，与下面的插入同属一个事务）
             if condition != '':
-                if not self.delete_by_condition(table_name, condition):
+                if not self.delete_by_condition(table_name, condition, commit=False):
                     return False
-            return self.batch_insert(table_name, columns, data_list)
+            return self.batch_insert(table_name, columns, data_list, commit=False)
         except Exception as e:
             logger.error(f"_execute_db_operations_数据库操作异常: {e}")
             return False
-
-    def delete_by_condition(self, table: str, condition: str) -> bool:
-        query = f"DELETE FROM {table} WHERE {condition}"
-        logger.info(f'DELETE {table}: {query}')
-        return self.execute_query(query)
 
     def close(self):
         if self.connection:
@@ -357,6 +373,7 @@ class SQLiteDB:
     #       condition  删除条件
     #       columns    插入数据时表对应的字段
     #       zhangfu_list 数据
+    @_locked
     def process_stock_data_delete(self, table_name: str, condition: str):
         if not self.connect():
             return False
@@ -382,6 +399,7 @@ class SQLiteDB:
     #       condition  删除条件
     #       columns    插入数据时表对应的字段
     #       zhangfu_list 数据
+    @_locked
     def process_stock_data_insert(self, table_name: str, condition: str, columns, zhangfu_list):
         if not self.connect():
             return False
@@ -404,18 +422,22 @@ class SQLiteDB:
 
     # 数据检索
     # para: selectSql 查询SQL
-    def process_stock_data_select(self, selectSql):
+    @_locked
+    def process_stock_data_select(self, selectSql, params=None):
         cursor = None
         try:
             self.connect()
             self.begin_transaction()
             # 开始事务
             cursor = self.connection.cursor()
-            cursor.execute(selectSql)
+            if params:
+                cursor.execute(selectSql, params)
+            else:
+                cursor.execute(selectSql)
             logger.info(f"process_stock_data_select: {selectSql}")
             return cursor.fetchall()
         except sqlite3.Error as e:
-            logger.error(f"数据处理异常: {e}")
+            logger.error(f"数据处理异常: {e}，SQL={selectSql}")
             return []
         finally:
             if cursor:

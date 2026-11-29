@@ -46,7 +46,8 @@ def insert(data_list):
         stock_types = [f"'{col[2]}'" for col in data_list]
         # 先删除旧数据
         condition = f"STOCK_NO IN ({', '.join(stock_nos)}) AND STOCK_TYPE IN ({', '.join(stock_types)})"
-        db.process_stock_data_insert(tableName, condition, insert_columns, data_list)
+        return db.process_stock_data_insert(tableName, condition, insert_columns, data_list)
+    return True
 
 def insertServere(data_list):
     insert_columns = ['STOCK_NO', 'STOCK_NA', 'STOCK_TYPE', 'STOCK_TYPE_LNAME', 'U_DATE', 'C_DATE', 'AN_QUAN_FENG', 'SUO_SHU_HANG_YE', 'YU_JING_TYPE', 'YU_JING_XIANG_QI']
@@ -54,7 +55,8 @@ def insertServere(data_list):
     if data_list:
         # 先删除旧数据
         condition = f" 1 = 1"
-        db.process_stock_data_insert(tableName, condition, insert_columns, data_list)
+        return db.process_stock_data_insert(tableName, condition, insert_columns, data_list)
+    return True
 
 if __name__ == '__main__':
     insert(exec())

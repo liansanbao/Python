@@ -4,8 +4,13 @@
 # @Version: V 1.0
 # @File : MysqlConnection.py
 # @desc :
+import os
 import platform
+import sys
 import json
+
+from WLW.Tools.AppPaths import installRoot, configPath
+from WLW.Tools.LoggingEx import logger
 
 # import pymysql
 
@@ -14,44 +19,55 @@ if platform.system() == 'Windows':
 elif platform.system() == 'Linux':
     import mysql.connector
 
-with open('_internal/config/db_config.json') as f:
-    config = json.load(f)
+
+def _read_db_config():
+    """按“安装根目录 → 当前工作目录 → 打包目录”的顺序查找配置文件"""
+    candidates = [
+        os.path.join(installRoot(), '_internal', 'config', 'db_config.json'),
+        os.path.join(os.path.dirname(configPath()), 'db_config.json'),
+        os.path.join(os.getcwd(), '_internal', 'config', 'db_config.json'),
+        os.path.join(getattr(sys, '_MEIPASS', ''), 'config', 'db_config.json'),
+        os.environ.get('WLW_DB_CONFIG', ''),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            with open(path, encoding='utf-8') as f:
+                return json.load(f)
+    logger.error('未找到 db_config.json，数据库连接不可用')
+    return {}
+
+
+config = _read_db_config()
 
 
 # 创建db连接
-def connect_to_mysql(dbname: str='sys'):
+def connect_to_mysql(dbname: str = None):
+    """dbname 为空时使用配置文件中的库名"""
+    connection = None
+    database = dbname or config.get('database', {}).get('dbname')
     try:
         if platform.system() == 'Windows':
             connection = MySQLdb.connect(
                 host=config['database']['Host'],
                 user=config['database']['User'],
                 password=config['database']['Password'],
-                database=config['database']['dbname']
+                database=database
             )
-            # connection = pymysql.connect(
-            #     host=config['database']['Host'],
-            #     port=3306,
-            #     user=config['database']['User'],
-            #     password=config['database']['Password'],
-            #     db=config['database']['dbname'],
-            #     charset='utf8mb4',
-            #     cursorclass=pymysql.cursors.DictCursor
-            # )
         elif platform.system() == 'Linux':
             connection = mysql.connector.connect(
                 host=config['database']['Host'],
                 user=config['database']['User'],
                 password=config['database']['Password'],
-                database=config['database']['dbname']
+                database=database
             )
-
-        if connection:
-            # print('成功连接到数据库')
-            return connection
-
+        else:
+            logger.error(f'不支持的平台: {platform.system()}')
+            return None
     except Exception as err:
-        # print(f'连接错误：{err}')
+        logger.error(f'MySQL连接失败(库={database}): {err}')
         return None
+
+    return connection
 
 # 创建数据库
 def create_database(curson, database_name):
@@ -87,42 +103,38 @@ def insert_data_list(cursor, insertSql, data_list):
         print(f'{cursor.rowcount}件数据插入错误：{err}')
 
 # 无条件查询
-def select_data(cursor, selectSql):
+def select_data(cursor, selectSql, params=None):
     try:
-        cursor.execute(selectSql)
-        # result = cursor.fetchall()
-        # for row in result:
-        #     print(row)
+        if params:
+            cursor.execute(selectSql, params)
+        else:
+            cursor.execute(selectSql)
         return cursor.fetchall()
     except Exception as err:
-        print(f'无条件查询数据错误：{err}')
+        logger.error(f'查询数据错误: {err}，SQL={selectSql}')
+        raise
 
 # 条件查询
-def select_data_with_condition(cursor, selectSql):
-    try:
-        cursor.execute(selectSql)
-        # result = cursor.fetchall()
-        # for row in result:
-        #     print(row)
-
-        return cursor.fetchall()
-    except Exception as err:
-        print(f'条件查询数据错误：{err}')
+def select_data_with_condition(cursor, selectSql, params=None):
+    return select_data(cursor, selectSql, params)
 
 # 条件更新
 def update_data_with_condition(cursor, updateSql):
     try:
-        row = cursor.execute(updateSql)
+        return cursor.execute(updateSql)
     except Exception as err:
-        print(f'数据更新错误：{err}')
+        logger.error(f'数据更新错误: {err}，SQL={updateSql}')
+        return 0
 
 # 条件更新
 def delete_data_with_condition(cursor, deleteSql, tableName):
     try:
-        cursor.execute(deleteSql)
-        print(f'表{tableName}有{cursor.rowcount}件数据删除成功')
+        rowcount = cursor.execute(deleteSql)
+        logger.info(f'表{tableName}有{cursor.rowcount}件数据删除成功')
+        return rowcount
     except Exception as err:
-        print(f'表{tableName}有{cursor.rowcount}件数据删除错误：{err}')
+        logger.error(f'表{tableName}删除错误: {err}，SQL={deleteSql}')
+        return 0
 
 def mysqlConnection():
     return connect_to_mysql()
@@ -130,4 +142,5 @@ def mysqlConnection():
 if __name__ == '__main__':
     connect = mysqlConnection()
     print(connect)
-    connect.close()
+    if connect:
+        connect.close()

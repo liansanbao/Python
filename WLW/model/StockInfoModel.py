@@ -59,69 +59,93 @@ def getStockInfoWLWData(stockInfoCondition):
                 """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
 
     condition_list = ['=', '>', '<']
+
+    def op(index):
+        """条件运算符越界时退回 '='，避免 IndexError"""
+        try:
+            return condition_list[int(index)]
+        except (TypeError, ValueError, IndexError):
+            return '='
 
     if stockInfoCondition:
         # 交易日期
         if conditionString(stockInfoCondition.saleDayFrom):
-            where_sql += f" AND strftime('%Y%m%d', SIW.STOCK_DATE) >= '{stockInfoCondition.saleDayFrom}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.STOCK_DATE) >= ?"
+            params.append(str(stockInfoCondition.saleDayFrom))
         if conditionString(stockInfoCondition.saleDayTo):
-            where_sql += f" AND strftime('%Y%m%d', SIW.STOCK_DATE) <= '{stockInfoCondition.saleDayTo}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.STOCK_DATE) <= ?"
+            params.append(str(stockInfoCondition.saleDayTo))
 
         # 股票No
         if conditionString(stockInfoCondition.stockNo):
             if stockInfoCondition.saleDateType == 'D':
-                where_sql += f" AND SIW.STOCK_NO LIKE '{stockInfoCondition.stockNo}%'"
+                where_sql += " AND SIW.STOCK_NO LIKE ?"
+                params.append(f"{stockInfoCondition.stockNo}%")
             elif stockInfoCondition.saleDateType == 'M':
-                where_sql += f" AND SIW.STOCK_NO in ({stockInfoCondition.stockNo})"
+                stock_nos = [n.strip().strip("'\"") for n in str(stockInfoCondition.stockNo).split(',') if n.strip()]
+                if stock_nos:
+                    where_sql += f" AND SIW.STOCK_NO IN ({','.join(['?'] * len(stock_nos))})"
+                    params.extend(stock_nos)
 
         # 股票名称
         if conditionString(stockInfoCondition.stockName):
-            where_sql += f" AND SIW.STOCK_NAME LIKE '%{stockInfoCondition.stockName}%'"
+            where_sql += " AND SIW.STOCK_NAME LIKE ?"
+            params.append(f"%{stockInfoCondition.stockName}%")
 
         # 连板数
         if conditionString(stockInfoCondition.lianBanShu):
-            where_sql += f" AND SIW.LIAN_BAN_SHU {condition_list[stockInfoCondition.condition_lbs]} '{stockInfoCondition.lianBanShu}'"
+            where_sql += f" AND SIW.LIAN_BAN_SHU {op(stockInfoCondition.condition_lbs)} ?"
+            params.append(str(stockInfoCondition.lianBanShu))
 
         # 换手率
         if conditionString(stockInfoCondition.huanShouLv):
-            where_sql += f" AND SIW.HUAN_SHOU_LV {condition_list[stockInfoCondition.condition_hsl]} '{stockInfoCondition.huanShouLv}'"
+            where_sql += f" AND SIW.HUAN_SHOU_LV {op(stockInfoCondition.condition_hsl)} ?"
+            params.append(str(stockInfoCondition.huanShouLv))
 
         # 涨停次数
         if conditionString(stockInfoCondition.zhangTingCiShu):
-            where_sql += f" AND SIW.ZHANG_TING_TOTAL {condition_list[stockInfoCondition.condition_ztcs]} '{stockInfoCondition.zhangTingCiShu}'"
+            where_sql += f" AND SIW.ZHANG_TING_TOTAL {op(stockInfoCondition.condition_ztcs)} ?"
+            params.append(str(stockInfoCondition.zhangTingCiShu))
 
         # 游资有无
         if conditionString(stockInfoCondition.youZiYouWu):
             youzi_list = ['全部', '有', '无']
             if stockInfoCondition.youZiYouWu != 0:
-                where_sql += f" AND SIW.YOU_ZI_YOU_WU = '{youzi_list[stockInfoCondition.youZiYouWu]}'"
+                where_sql += " AND SIW.YOU_ZI_YOU_WU = ?"
+                params.append(youzi_list[stockInfoCondition.youZiYouWu])
 
         # 所属行业
         if conditionString(stockInfoCondition.suoShuHangYe):
-            where_sql += f" AND SIW.SUO_SHU_HANG_YE like '%{stockInfoCondition.suoShuHangYe}%'"
+            where_sql += " AND SIW.SUO_SHU_HANG_YE LIKE ?"
+            params.append(f"%{stockInfoCondition.suoShuHangYe}%")
 
         # 炸板次数
         if conditionString(stockInfoCondition.zhaBanCiShu):
-            where_sql += f" AND SIW.ZHA_BAN_CI_SHU {condition_list[stockInfoCondition.condtion_zbcs]} '{stockInfoCondition.zhaBanCiShu}'"
+            where_sql += f" AND SIW.ZHA_BAN_CI_SHU {op(stockInfoCondition.condtion_zbcs)} ?"
+            params.append(str(stockInfoCondition.zhaBanCiShu))
 
         # 风险类型
         if conditionString(stockInfoCondition.stockType) and stockInfoCondition.stockType != 0:
-            where_sql += f" AND COALESCE(SIQ.STOCK_TYPE, '7') like '%{stockInfoCondition.stockType}%'"
+            where_sql += " AND COALESCE(SIQ.STOCK_TYPE, '7') LIKE ?"
+            params.append(f"%{stockInfoCondition.stockType}%")
 
         # 最新价
         if conditionString(stockInfoCondition.le_zxj):
-            where_sql += f" AND SIW.ZUI_XING_JIA {condition_list[stockInfoCondition.condition_zxj]} '{stockInfoCondition.le_zxj}'"
+            where_sql += f" AND SIW.ZUI_XING_JIA {op(stockInfoCondition.condition_zxj)} ?"
+            params.append(str(stockInfoCondition.le_zxj))
 
         # 涨停主题
         if conditionString(stockInfoCondition.le_ztzt):
-            where_sql += f" AND SIW.LIMIT_TITLE like '%{stockInfoCondition.le_ztzt}%'"
+            where_sql += " AND SIW.LIMIT_TITLE LIKE ?"
+            params.append(f"%{stockInfoCondition.le_ztzt}%")
 
     # 检索SQL文
     select_sql = show_sql + where_sql + stockInfoCondition.orderByOption
-    logger.info(f'检索SQL：{select_sql}')
-    return db.process_stock_data_select(select_sql)
+    logger.info(f'StockInfoWLWData检索SQL：{select_sql}，参数：{params}')
+    return db.process_stock_data_select(select_sql, params)
 
 
 def conditionString(strValue : str = ''):
@@ -159,7 +183,8 @@ def editSuoShuHangYeAndSort(showStockData, formWigdet):
             stockDepthDataUrls = {row['股票No']: row['数据URL'] for _, row in sortXianJiaData.iterrows()}
             stockF10Urls = {row['股票No']: row['F10URL'] for _, row in sortXianJiaData.iterrows()}
             stockReportchartUrls = {row['股票No']: row['可视化报告'] for _, row in sortXianJiaData.iterrows()}
-            stockNos = [f"'{stockNo}'" for stockNo in sortXianJiaData['股票No']]
+            # 传纯股票代码，避免把 SQL 引号带进参数导致 IN 查询全部落空
+            stockNos = [str(stockNo).strip() for stockNo in sortXianJiaData['股票No']]
             stockNo = ', '.join(stockNos)
             # 20251105 START 保留股票NO其它检索条件删除
             # stockInfoCondition = StockInfoCondition(saleDateFrom, saleDateTo, stockNo, '', lianBanShu,

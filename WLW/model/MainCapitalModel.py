@@ -61,48 +61,67 @@ def getMainCapitalWLWData(mainCapitalCondition, tableName = 'ZJLX_CRAWL'):
     """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     condition = ['=', '>', '<']
+
+    def op(index):
+        try:
+            return condition[int(index)]
+        except (TypeError, ValueError, IndexError):
+            return '='
+
     if mainCapitalCondition:
         # 交易日期From
         if conditionString(mainCapitalCondition.hangQingDateFrom):
-            where_sql += f" AND strftime('%Y%m%d', SIW.HANG_QING_DATE) >= '{mainCapitalCondition.hangQingDateFrom}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.HANG_QING_DATE) >= ?"
+            params.append(str(mainCapitalCondition.hangQingDateFrom))
 
         # 交易日期To
         if conditionString(mainCapitalCondition.hangQingDateTo):
-            where_sql += f" AND strftime('%Y%m%d', SIW.HANG_QING_DATE) <= '{mainCapitalCondition.hangQingDateTo}'"
+            where_sql += " AND strftime('%Y%m%d', SIW.HANG_QING_DATE) <= ?"
+            params.append(str(mainCapitalCondition.hangQingDateTo))
 
         # 股票No
         if conditionString(mainCapitalCondition.masterStockNo):
             if mainCapitalCondition.saleDateType == 'D':
-                where_sql += f" AND SIW.STOCK_NO = '{mainCapitalCondition.masterStockNo}'"
+                where_sql += " AND SIW.STOCK_NO = ?"
+                params.append(str(mainCapitalCondition.masterStockNo))
             elif mainCapitalCondition.saleDateType == 'M':
-                where_sql += f" AND SIW.STOCK_NO in ({mainCapitalCondition.masterStockNo})"
+                nos = [n.strip() for n in str(mainCapitalCondition.masterStockNo).split(',') if n.strip()]
+                if nos:
+                    where_sql += f" AND SIW.STOCK_NO IN ({','.join(['?'] * len(nos))})"
+                    params.extend(nos)
 
         # 股票名称
         if conditionString(mainCapitalCondition.masterStockName):
-            where_sql += f" AND SIW.STOCK_NAME LIKE '%{mainCapitalCondition.masterStockName}%'"
+            where_sql += " AND SIW.STOCK_NAME LIKE ?"
+            params.append(f"%{mainCapitalCondition.masterStockName}%")
 
         # 涨幅 大于等于
         if conditionString(mainCapitalCondition.masterZhangFu):
-            where_sql += f" AND SIW.ZHANG_FU >= '{mainCapitalCondition.masterZhangFu}'"
+            where_sql += " AND SIW.ZHANG_FU >= ?"
+            params.append(str(mainCapitalCondition.masterZhangFu))
 
         # 现价
         if conditionString(mainCapitalCondition.masterXianJia):
-            where_sql += f" AND SIW.XIAN_JIA {condition[mainCapitalCondition.condition_xj]} '{mainCapitalCondition.masterXianJia}' "
+            where_sql += f" AND SIW.XIAN_JIA {op(mainCapitalCondition.condition_xj)} ? "
+            params.append(str(mainCapitalCondition.masterXianJia))
 
         # 所属行业
         if conditionString(mainCapitalCondition.masterHangYe):
-            where_sql += f" AND SIW.HANG_YE = '{mainCapitalCondition.masterHangYe}'"
+            where_sql += " AND SIW.HANG_YE = ?"
+            params.append(str(mainCapitalCondition.masterHangYe))
 
         # 风险类型
         if conditionString(mainCapitalCondition.masterStockType) and mainCapitalCondition.masterStockType != 0:
-            where_sql += f" AND COALESCE(SIQ.STOCK_TYPE, '7') like '%{mainCapitalCondition.masterStockType}%'"
+            where_sql += " AND COALESCE(SIQ.STOCK_TYPE, '7') LIKE ?"
+            params.append(f"%{mainCapitalCondition.masterStockType}%")
 
     # 检索SQL文
     select_sql = sql_start + sql_content + sql_end + where_sql + mainCapitalCondition.orderByOption
-    logger.info(f'检索SQL：{select_sql}')
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
 
-    return db.process_stock_data_select(select_sql)
+    return db.process_stock_data_select(select_sql, params)
 
 def conditionString(strValue : str = ''):
     if strValue == None or strValue == '':

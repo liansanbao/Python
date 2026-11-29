@@ -28,6 +28,7 @@ from WLW.model import MainCapitalModel
 from WLW.model.MainCapitalCondition import MainCapitalCondition
 from WLW.ComplexLayoutPDF import ComplexLayoutPDF
 from WLW.Ui_mainCapitalDialog import Ui_mainCapitalDialog
+from WLW.Tools.UiTheme import apply_theme, fit_table_columns
 from WLW.Tools.LoggingEx import logger
 
 # 获取当前脚本的绝对路径
@@ -89,6 +90,10 @@ def mainCapitalInitContent(windows, formWigdet):
     nextIcon = QIcon()
     nextIcon.addPixmap(QPixmap("_internal/image/nextPage.svg"), QIcon.Mode.Normal, QIcon.State.Off)
     formWigdet.nextMasterPage.setIcon(nextIcon)
+    # 不再分页，隐藏页码和翻页按钮
+    formWigdet.plateMasterNo.setVisible(False)
+    formWigdet.upMasterPage.setVisible(False)
+    formWigdet.nextMasterPage.setVisible(False)
 
 # 主力资金Tab(事件绑定)
 def mainCapitalActionSetting(windows, formWigdet):
@@ -103,6 +108,23 @@ def mainCapitalActionSetting(windows, formWigdet):
     # 事件绑定 -- 下一页
     formWigdet.nextMasterPage.clicked.connect(partial(AddClickedMasterPage, 'next', windows, formWigdet))
 
+def _main_page_size(windows):
+    return int(getattr(windows, 'main_page_size', 20))
+
+
+def _resize_main_page(new_size, windows, formWigdet):
+    old_size = _main_page_size(windows)
+    if new_size <= old_size:
+        return
+    start = max(0, (int(getattr(windows, 'current_MainPage', 1)) - 1) * old_size)
+    windows.main_page_size = int(new_size)
+    windows.current_MainPage = start // int(new_size) + 1
+    data = get_page(windows.showMainCapitalData, windows.current_MainPage, int(new_size))
+    windows.current_MainPage = data["current_page"]
+    showTableData(data, windows, formWigdet)
+    setingMainCapitalTable(formWigdet.master_showStockTable)
+
+
 # 事件绑定 -- 翻页处理
 def AddClickedMasterPage(type, windows, formWigdet):
     if type == 'up':
@@ -110,7 +132,9 @@ def AddClickedMasterPage(type, windows, formWigdet):
     elif type == 'next':
         windows.current_MainPage += 1
     # 分页处理
-    data = get_page(windows.showMainCapitalData, windows.current_MainPage, 20)
+    data = get_page(windows.showMainCapitalData, windows.current_MainPage, _main_page_size(windows))
+    # 回写边界修正后的页码
+    windows.current_MainPage = data["current_page"]
     # 数据显示处理
     showTableData(data, windows, formWigdet)
     # 表格设定
@@ -130,43 +154,26 @@ def showTableData(data, windows, formWigdet):
     if data['data']:
         for row, item in enumerate(data['data']):
             windows.mainCapitalModel.appendRow([setQStandardItem(str(item[value]), str(item[value])) for value in showHeaderLables])
-    # 页码格式化
-    formWigdet.plateMasterNo.setText(f' 第 {data["current_page"]} 页 ')
-    if data["current_page"] == 1:
-        # 第一页时，上一页按钮不显示【setVisible(True)】
-        formWigdet.upMasterPage.setVisible(False)
-        nextFlag = True
-        if len(windows.showMainCapitalData) <= 20:
-            nextFlag = False
-        formWigdet.nextMasterPage.setVisible(nextFlag)
-
-    elif data["current_page"] == data["total_pages"]:
-        # 最后一页时，下一页按钮不显示【setVisible(True)】
-        formWigdet.upMasterPage.setVisible(True)
-        formWigdet.nextMasterPage.setVisible(False)
-
-    else:
-        formWigdet.upMasterPage.setVisible(True)
-        formWigdet.nextMasterPage.setVisible(True)
+    # 无分页：一次性显示全部数据，页码与翻页按钮全部隐藏
+    formWigdet.plateMasterNo.setText('')
+    formWigdet.plateMasterNo.setVisible(False)
+    formWigdet.upMasterPage.setVisible(False)
+    formWigdet.nextMasterPage.setVisible(False)
 
     # 自定义排序Model
     customSortmodel = CustomProxyModel()
     customSortmodel.setSourceModel(windows.mainCapitalModel)
     formWigdet.master_showStockTable.setModel(customSortmodel)
 
-# 分页处理
+# 数据展示：不再分页，一次性返回全部数据
 def get_page(cached_data, page: int, page_size: int) -> Dict[str, Any]:
-    total = len(cached_data)
-    start = (page - 1) * page_size
-    end = start + page_size
-    paginated = cached_data[start:end]
-
+    total = len(cached_data) if cached_data else 0
     return {
-        "data": paginated,
-        "current_page": page,
-        "page_size": page_size,
+        "data": list(cached_data) if cached_data else [],
+        "current_page": 1,
+        "page_size": total,
         "total_items": total,
-        "total_pages": (total + page_size - 1) // page_size
+        "total_pages": 1
     }
 
 # 事件绑定 -- 分类显示
@@ -175,6 +182,10 @@ def AddClickedShowMainCapitalDialog(windows, formWigdet):
         windows.third = QMainWindow()
         windows.mainCapitalDialog = Ui_mainCapitalDialog()
         windows.mainCapitalDialog.setupUi(windows.third)
+        apply_theme(windows.third)
+        windows.mainCapitalDialog.allSshyCharts.setProperty('kind', 'soft')
+        windows.mainCapitalDialog.allSshyCharts.style().unpolish(windows.mainCapitalDialog.allSshyCharts)
+        windows.mainCapitalDialog.allSshyCharts.style().polish(windows.mainCapitalDialog.allSshyCharts)
         # 所有行业饼图地址
         windows.pieOfsshyPath = ''
         # 单一行业条形图地址
@@ -416,24 +427,6 @@ def showWebDataUrl(windows, dataUrl):
 
 # 主力资金分类显示--数据显示设定
 def setingDialogMainCapitalTable(tableView):
-    # 设置行选择颜色 (新增部分)
-    selection_color = "#2a82da"  # 选择时的蓝色背景
-    hover_color = "#ddeeff"  # 鼠标悬停时的浅蓝色
-    text_color = "#ffffff"  # 选择时的白色文字
-
-    tableView.setStyleSheet(f"""
-                    QTableView::item:selected {{
-                        background-color: {selection_color};
-                        color: {text_color};
-                    }}
-                    QTableView::item:hover {{
-                        background-color: {hover_color};
-                    }}
-                """)
-
-    # 设置样式表添加边框
-    tableView.horizontalHeader().setStyleSheet(
-        "QHeaderView::section { border: 1px solid black; }")
     tableView.verticalHeader().setDefaultSectionSize(30)  # 设置默认行高为30像素（可选）
     tableView.horizontalHeader().setSectionsClickable(True)  # 设置列头可点击（可选）
     tableView.verticalHeader().setSectionsClickable(True)  # 设置行头可点击（可选）
@@ -462,8 +455,10 @@ def setingDialogMainCapitalTable(tableView):
 
     # 启用数据排序和过滤
     tableView.setSortingEnabled(True)
-    # 设置表格为整行选择 QAbstractItemView.SelectionBehavior(1) 单元格选中：QAbstractItemView.SelectionBehavior(0) 列选中：QAbstractItemView.SelectionBehavior(2)
-    tableView.setSelectionBehavior(QAbstractItemView.SelectionBehavior(1))
+    # 设置表格为整行选择
+    tableView.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    # 列宽随窗口宽度等比适配，表头文字与内容都不再被裁切
+    fit_table_columns(tableView)
 
 # 由股票No或者所属行业查询股票历史轨迹
 def historyFromStock(windows, formWigdet, stockNo:str='', suoShuHangYe:str=''):
@@ -592,11 +587,11 @@ def initShowMainCapitalDialog(windows, formWigdet):
 
     # 窗体标题设置
     windows.third.setWindowTitle('资金流向')
-    # 窗体固定大小， 最大化无效
+    # 允许缩放与最大化（原来的固定大小提示会锁死窗口）
     windows.third.setWindowFlags(
-        Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint | Qt.WindowType.MSWindowsFixedSizeDialogHint);
-    # 关闭窗口右下角拖动按钮
-    windows.third.setStatusBar(QStatusBar().setSizeGripEnabled(False))
+        Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
+        | Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
+    windows.third.setMinimumSize(1400, 700)
     windows.ChartSuoShuHangYe = 'all'
     # TreeView设定
     initMCDTreeView(windows, formWigdet)
@@ -741,10 +736,10 @@ def initMCDTreeView(windows, formWigdet):
         rootItem.appendRow([suoShuHangYeQS, suoShuHangYeQS_total])
 
     windows.mainCapitalDialog.mainCapitalTree.setModel(treeModel)
-    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(0, 110)
-    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(1, 40)
-    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(2, 45)
-    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(3, 45)
+    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(0, 135)
+    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(1, 38)
+    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(2, 44)
+    windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(3, 58)
     windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(4, 7)
     windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(5, 7)
     windows.mainCapitalDialog.mainCapitalTree.setColumnWidth(6, 7)
@@ -756,6 +751,11 @@ def initMCDTreeView(windows, formWigdet):
     windows.mainCapitalDialog.mainCapitalTree.setColumnHidden(6, True)
     windows.mainCapitalDialog.mainCapitalTree.setColumnHidden(7, True)
     windows.mainCapitalDialog.mainCapitalTree.setColumnHidden(8, True)
+    # 行业列宽度保证表头文字完整；数量/价格/涨幅列保持紧凑
+    header = windows.mainCapitalDialog.mainCapitalTree.header()
+    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+    for col in (1, 2, 3):
+        header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
     # 禁止拖动
     windows.mainCapitalDialog.mainCapitalTree.setDragEnabled(False)
     windows.mainCapitalDialog.mainCapitalTree.setAcceptDrops(False)
@@ -834,7 +834,9 @@ def getMainCapitalData(windows, formWigdet):
     # 页码初始化
     windows.current_MainPage = 1
     # 分页处理
-    data = get_page(windows.showMainCapitalData, windows.current_MainPage, 20)
+    data = get_page(windows.showMainCapitalData, windows.current_MainPage, _main_page_size(windows))
+    # 回写边界修正后的页码
+    windows.current_MainPage = data["current_page"]
     # 数据显示处理
     showTableData(data, windows, formWigdet)
 

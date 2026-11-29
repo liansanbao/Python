@@ -12,11 +12,12 @@ from WLW.StockBase import DateTimeUtils, WaringStockServer, ZhuLiZiJinServer, Da
     PlateFundServer, StockHoldingServer, WlwAllServer, NoticesServer
 from WLW.model import DataOpreationModel
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.UiTheme import apply_theme
 
 # 采集所有
 class DatabaseWorkerAll(QThread):
     progress = pyqtSignal(int, str)  # 进度值, 状态信息
-    finished = pyqtSignal(bool, str)  # 成功状态, 消息
+    taskFinished = pyqtSignal(bool, str)  # 成功状态, 消息
 
     def __init__(self, opreationType, data_list, saleDay):
         super().__init__()
@@ -35,6 +36,7 @@ class DatabaseWorkerAll(QThread):
                 rowCount = 500
 
             i = 0
+            all_ok = True
             for key, item in dict(self.data_list[0]).items():
                 start = 0
                 itemRow = 0
@@ -46,30 +48,31 @@ class DatabaseWorkerAll(QThread):
                     continue
                 itemTotal = data_len
                 # 数据库插入过程
+                write_ok = True
                 while True:
                     end = data_len if rowCount >= data_len else rowCount
                     list_data = item[start: start + end]
 
                     # 数据插入
                     if key == 'D':
-                        DailyLimitServer.insert(self.saleDay, list_data)
+                        write_ok = DailyLimitServer.insert(self.saleDay, list_data) and write_ok
                         messageContent = '涨停板'
                     # elif key == 'M':
                     #     ZhuLiZiJinServer.insert(self.saleDay, list_data)
                     elif key == 'I':
-                        IncreaseFiveServer.insert(self.saleDay, list_data)
+                        write_ok = IncreaseFiveServer.insert(self.saleDay, list_data) and write_ok
                         messageContent = '涨幅(4%)以上'
                     elif key == 'N':
-                        NoticesServer.insert(self.saleDay, list_data)
+                        write_ok = NoticesServer.insert(self.saleDay, list_data) and write_ok
                         messageContent = '公告'
                     elif key == 'P':
-                        PlateFundServer.insert(self.saleDay, list_data)
+                        write_ok = PlateFundServer.insert(self.saleDay, list_data) and write_ok
                         messageContent = '板块资金'
                     elif key == 'S':
-                        StockHoldingServer.insert('', list_data)
+                        write_ok = StockHoldingServer.insert('', list_data) and write_ok
                         messageContent = '机构持股'
                     elif key == 'Q':
-                        WaringStockServer.insert(list_data)
+                        write_ok = WaringStockServer.insert(list_data) and write_ok
                         messageContent = '风险个股'
 
                     # 模拟插入单条数据耗时
@@ -87,6 +90,12 @@ class DatabaseWorkerAll(QThread):
                     if data_len <= 0:
                         break
                     start += end
+
+                # 没有正确写入时，不更新采集记录，避免下次误判“已是最新”
+                if not write_ok:
+                    all_ok = False
+                    logger.error(f'{messageContent} 数据写入失败，跳过采集记录更新')
+                    continue
 
                 # DataOpreation 数据更新
                 # 数据插入
@@ -122,15 +131,18 @@ class DatabaseWorkerAll(QThread):
                 ymdhms = datetime.datetime.today().strftime('%Y-%m-%d %H:%M:%S')
                 DataOpreationModel.insert('', [(ymd, interval, opreationType, ymdhms, ymdhms)])
 
+            if not all_ok:
+                self.taskFinished.emit(False, f'[{self.saleDay}]部分数据写入失败，请查看日志')
+                return
             success_msg = f'[{self.saleDay}]一共有[{self.total}]条数据采集完成'
-            self.finished.emit(True, success_msg)
+            self.taskFinished.emit(True, success_msg)
         except Exception as e:
-            self.finished.emit(False, f"错误: {str(e)}")
+            self.taskFinished.emit(False, f"错误: {str(e)}")
 
 # 单一任务
 class DatabaseWorker(QThread):
     progress = pyqtSignal(int, str)  # 进度值, 状态信息
-    finished = pyqtSignal(bool, str)  # 成功状态, 消息
+    taskFinished = pyqtSignal(bool, str)  # 成功状态, 消息
 
     def __init__(self, opreationType, data_list, saleDay):
         super().__init__()
@@ -151,28 +163,31 @@ class DatabaseWorker(QThread):
             start = 0
             data_len = self.total
             i = 0
+            write_ok = True
+            cancelled = False
             # 数据库插入过程
             while True:
                 if not self._is_running:
+                    cancelled = True
                     break
                 end = data_len if rowCount >= data_len else rowCount
                 list_data = self.data_list[start: start + end]
 
                 # 数据插入
                 if self.opreationType == 'D':
-                    DailyLimitServer.insert(self.saleDay, list_data)
+                    write_ok = DailyLimitServer.insert(self.saleDay, list_data) and write_ok
                 elif self.opreationType == 'M':
-                    ZhuLiZiJinServer.insert(self.saleDay, list_data)
+                    write_ok = ZhuLiZiJinServer.insert(self.saleDay, list_data) and write_ok
                 elif self.opreationType == 'I':
-                    IncreaseFiveServer.insert(self.saleDay, list_data)
+                    write_ok = IncreaseFiveServer.insert(self.saleDay, list_data) and write_ok
                 elif self.opreationType == 'N':
-                    NoticesServer.insert(self.saleDay, list_data)
+                    write_ok = NoticesServer.insert(self.saleDay, list_data) and write_ok
                 elif self.opreationType == 'P':
-                    PlateFundServer.insert(self.saleDay, list_data)
+                    write_ok = PlateFundServer.insert(self.saleDay, list_data) and write_ok
                 elif self.opreationType == 'S':
-                    StockHoldingServer.insert('', list_data)
+                    write_ok = StockHoldingServer.insert('', list_data) and write_ok
                 elif self.opreationType == 'Q':
-                    WaringStockServer.insert(list_data)
+                    write_ok = WaringStockServer.insert(list_data) and write_ok
 
                 # 模拟插入单条数据耗时
                 time.sleep(0.02 + random.random() * 0.05)
@@ -187,6 +202,15 @@ class DatabaseWorker(QThread):
                 if data_len <= 0:
                     break
                 start += end
+
+            # 用户取消：不上报完成，也不更新采集日期
+            if cancelled:
+                self.taskFinished.emit(False, f'[{self.saleDay}]采集已取消')
+                return
+
+            if not write_ok:
+                self.taskFinished.emit(False, f'[{self.saleDay}]数据写入失败，请查看日志')
+                return
 
             # DataOpreation 数据更新
             success_msg = f'[{self.saleDay}]一共有[{self.total}]条数据采集完成'
@@ -222,9 +246,9 @@ class DatabaseWorker(QThread):
             ymd = datetime.datetime.today().strftime('%Y-%m-%d')
             ymdhms = datetime.datetime.today().strftime('%Y-%m-%d %H:%M:%S')
             DataOpreationModel.insert('', [(ymd, interval, opreationType, ymdhms, ymdhms)])
-            self.finished.emit(True, success_msg)
+            self.taskFinished.emit(True, success_msg)
         except Exception as e:
-            self.finished.emit(False, f"错误: {str(e)}")
+            self.taskFinished.emit(False, f"错误: {str(e)}")
 
 # 数据采集
 class ProgressWindow(QMainWindow):
@@ -257,46 +281,50 @@ class ProgressWindow(QMainWindow):
             self.setWindowTitle("公告")
         else:
             self.setWindowTitle("数据采集加载器")
-        self.resize(600, 200)
+        self.setMinimumSize(560, 320)
+        self.resize(640, 360)
         self.setWindowIcon(QtGui.QIcon("_internal/image/wlw.svg"))
 
         # 主布局
         main_widget = QWidget()
         layout = QVBoxLayout(main_widget)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+
+        # 标题区
+        self.title_label = QLabel(self.windowTitle())
+        self.title_label.setProperty('heading', True)
+        self.sub_label = QLabel('正在准备采集任务，请稍候…')
+        self.sub_label.setProperty('subheading', True)
+        layout.addWidget(self.title_label)
+        layout.addWidget(self.sub_label)
 
         # 进度组
-        progress_group = QGroupBox("数据采集进度")
+        progress_group = QGroupBox("采集进度")
         progress_layout = QVBoxLayout(progress_group)
+        progress_layout.setContentsMargins(14, 26, 14, 14)
+        progress_layout.setSpacing(12)
 
         # 渐变进度条
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(30)
+        self.progress_bar.setFixedHeight(10)
 
-        # 进度条样式：单色纯绿
-        self.progress_bar.setStyleSheet("""
-            QProgressBar {
-                border: 2px solid #00C853;
-                border-radius: 5px;
-                background: #ECF0F1;
-            }
-            QProgressBar::chunk {
-                background: qlineargradient(
-                    spread:pad, x1:0, y1:0.5, x2:1, y2:0.5,
-                    stop:0 #00C853, stop:1 #00C853);
-                border-radius: 3px;
-            }
-        """)
 
         # 进度标签
         self.progress_label = QLabel("准备开始数据采集...")
-        self.progress_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.progress_label.setStyleSheet("font-size: 14px; color: #2C3E50;") # 8BC34A 2C3E50
+        self.progress_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.progress_label.setWordWrap(True)
+
+        progress_layout.addWidget(self.progress_label)
+        progress_layout.addWidget(self.progress_bar)
 
         # 统计信息栏
         stats_group = QGroupBox("统计信息")
         stats_layout = QHBoxLayout(stats_group)
+        stats_layout.setContentsMargins(12, 26, 12, 12)
+        stats_layout.setSpacing(10)
 
         self.speed_label = QLabel("速度: -- 条/秒")
         self.time_label = QLabel("已用时间: --")
@@ -304,15 +332,7 @@ class ProgressWindow(QMainWindow):
 
         for label in [self.speed_label, self.time_label, self.est_label]:
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setStyleSheet("""
-                QLabel {
-                    background: #F8F9FA;
-                    border: 1px solid #DEE2E6;
-                    border-radius: 3px;
-                    padding: 5px;
-                    font-weight: bold;
-                }
-            """)
+            label.setProperty('chip', True)
 
         stats_layout.addWidget(self.speed_label)
         stats_layout.addWidget(self.time_label)
@@ -320,29 +340,21 @@ class ProgressWindow(QMainWindow):
 
         # 控制按钮
         self.start_btn = QPushButton("开始采集")
-        self.start_btn.setStyleSheet("""
-            QPushButton {
-                background: #2ECC71;
-                color: white;
-                border: none;
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background: #27AE60;
-            }
-        """)
+        self.start_btn.setMinimumHeight(38)
+        self.start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.start_btn.clicked.connect(self.start_insertion)
 
         # 组装界面
-        progress_layout.addWidget(self.progress_label)
-        progress_layout.addWidget(self.progress_bar)
         layout.addWidget(progress_group)
         layout.addWidget(stats_group)
         layout.addWidget(self.start_btn)
+        layout.addStretch(1)
 
         self.setCentralWidget(main_widget)
+        apply_theme(self)
+        self.start_btn.setProperty('kind', 'primary')
+        self.start_btn.style().unpolish(self.start_btn)
+        self.start_btn.style().polish(self.start_btn)
 
         # 计时器
         self.start_time = None
@@ -395,7 +407,7 @@ class ProgressWindow(QMainWindow):
             self.worker = DatabaseWorker(self.opreationType, self.data_list, self.saleDay)
 
         self.worker.progress.connect(self.update_progress)
-        self.worker.finished.connect(self.on_finished)
+        self.worker.taskFinished.connect(self.on_finished)
         self.worker.start()
 
     def update_progress(self, value, status):

@@ -10,11 +10,13 @@ from functools import partial
 from PyQt6 import QtGui
 from PyQt6.QtCore import QDate, QUrl
 from PyQt6.QtGui import QStandardItemModel, QStandardItem
-from PyQt6.QtWidgets import QTreeView, QAbstractItemView, QMessageBox
+from PyQt6.QtWidgets import QTreeView, QAbstractItemView, QMessageBox, QHeaderView
 
 from WLW.StockBase import DateTimeUtils
 from WLW.Tools.CommonUtils import format_string, setQStandardItem
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.BusyOverlay import busy_action
+from WLW.Tools.DialogEx import show_message
 from WLW.action.WebEngineViewEx import WebEngineView
 from WLW.model import NoticeInfoModel
 from WLW.model.NoticeInfoCondition import NoticesInfoCondition
@@ -76,16 +78,9 @@ def noticesActionSetting(windows, formWidget):
 def AddClickedNoticeMyself(windows, formWidget):
     try:
         if windows.myself == '':
-            msg = QMessageBox()
-            msg.setIcon(QMessageBox.Icon.Information)
-            msg.setWindowTitle('消息提示')
-            msg.setWindowIcon(QtGui.QIcon("_internal/image/wlw.svg"))
-            msg.setText(f'[{windows.parentPath}/config/config.ini]文件中， “投资”值没有设定！')
-            # 设置消息框大小
-            msg.setFixedSize(400, 200)  # 宽度400像素，高度200像素
-            # 添加确定按钮
-            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-            msg.exec()
+            show_message(formWidget, '消息提示',
+                         f'[{windows.parentPath}/config/config.ini]文件中， “投资”值没有设定！',
+                         kind='warning')
             return
 
         # browser窗口初期化
@@ -137,6 +132,7 @@ def initBrowser(formWidget):
         formWidget.stockInfoBrowser = None  # 清除引用
 
 # 事件绑定 -- 检索
+@busy_action('正在检索数据')
 def AddClickedNoticSubmit(windows, formWidget):
     # browser窗口初期化
     initBrowser(formWidget)
@@ -191,6 +187,12 @@ def initMCDTreeView(windows, formWidget):
     formWidget.noticeCapitalTree.setColumnHidden(6, True)
     formWidget.noticeCapitalTree.setColumnHidden(7, True)
     formWidget.noticeCapitalTree.setColumnHidden(8, True)
+    # 首列铺满表头宽度，避免表头右侧留白导致边框线断开
+    headerView = formWidget.noticeCapitalTree.header()
+    headerView.setStretchLastSection(False)
+    for _i in range(1, headerView.count()):
+        headerView.setSectionResizeMode(_i, QHeaderView.ResizeMode.Fixed)
+    headerView.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
     # 禁止拖动
     formWidget.noticeCapitalTree.setDragEnabled(False)
     formWidget.noticeCapitalTree.setAcceptDrops(False)
@@ -220,27 +222,7 @@ def initMCDTreeView(windows, formWidget):
             # 公告详情
             onSelectionChanged(windows, formWidget)
 
-    # 设置行选择颜色 (新增部分)
-    selection_color = "#2a82da"  # 选择时的蓝色背景
-    hover_color = "#ddeeff"  # 鼠标悬停时的浅蓝色
-    text_color = "#ffffff"  # 选择时的白色文字
-
-    formWidget.noticeCapitalTree.setStyleSheet(f"""
-                        QTreeView::item:selected {{
-                            background-color: {selection_color};
-                            color: {text_color};
-                        }}
-                        QTreeView::item:hover {{
-                            background-color: {hover_color};
-                        }}
-                        QTreeView {{
-                            border: 1px solid #000000; /* 设置边框宽度为1像素，样式为实线，颜色为黑色 */
-                        }}
-                        QTreeView::item {{
-                            border: 1px solid #d9d9d9; /* 设置每个item的边框 */
-                            padding: 2px; /* 可选：设置内边距 */
-                        }}
-                    """)
+    # 设置行选择颜色交给全局主题，避免检索后重新套用黑色边框旧样式
 
 # 数据绑定
 def editNoticeTable(windows, formWidget, optionType: str = 'S'):

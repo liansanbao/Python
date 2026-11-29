@@ -5,7 +5,7 @@
 # @File : StockColorDelegate.py
 # @desc : 单元格字体样式设定
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle
-from PyQt6.QtGui import QPainter, QColor, QPalette, QFont
+from PyQt6.QtGui import QColor, QPalette, QFont
 from PyQt6.QtCore import Qt, QRect
 
 class StockColorDelegate(QStyledItemDelegate):
@@ -30,7 +30,6 @@ class StockColorDelegate(QStyledItemDelegate):
         is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
         is_hover = bool(opt.state & QStyle.StateFlag.State_MouseOver)
         if is_hover or is_selected:
-            print(f'dddd')
             super().paint(painter, opt, index)
             return
 
@@ -70,9 +69,7 @@ class StockColorDelegate(QStyledItemDelegate):
                 painter.setPen(pen)
                 painter.drawLine(opt.rect.bottomLeft(), opt.rect.bottomRight())
             painter.restore()
-            print(f'15: {col}')
             return
-        print(f'else: {col}')
         # ========= 下面是你原来的逻辑，只增加【涨跌幅、最新价加粗】 =========
         if opt.state & QStyle.StateFlag.State_Selected:
             opt.palette.setColor(QPalette.ColorRole.Text, QColor("white"))

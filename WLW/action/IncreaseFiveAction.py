@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import *   # 从 PyQt6 中导入所需的类
 from WLW.StockBase.DateTimeUtils import get_quarter_dates, lastTradingDaysFromIncreaseFive
 from WLW.Tools.CommonUtils import setQStandardItem
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.BusyOverlay import busy_action
+from WLW.Tools.UiTheme import fit_table_columns
 from WLW.action.CustomVerticalHeader import CustomVerticalHeader
 from WLW.action.MultiIncreaseSortProxyModel import CustomProxyModel
 from WLW.action.RowMenuAction import create_menu
@@ -66,6 +68,10 @@ def increaseFiveInitContent(windows, formWigdet):
         nextIcon = QIcon()
         nextIcon.addPixmap(QPixmap("_internal/image/nextPage.svg"), QIcon.Mode.Normal, QIcon.State.Off)
         formWigdet.nextlncreasePage.setIcon(nextIcon)
+        # 不再分页，隐藏页码和翻页按钮
+        formWigdet.lncrease_pageNo.setVisible(False)
+        formWigdet.uplncreasePage.setVisible(False)
+        formWigdet.nextlncreasePage.setVisible(False)
 
         # 设置行右键菜单功能
         if formWigdet.passKey == 'WLW':
@@ -112,6 +118,23 @@ def increaseFiveActionSetting(windows, formWigdet):
     # 事件绑定 -- 下一页
     formWigdet.nextlncreasePage.clicked.connect(partial(AddClickedIncreasePage, 'next', windows, formWigdet))
 
+def _increase_page_size(windows):
+    return int(getattr(windows, 'increase_page_size', 20))
+
+
+def _resize_increase_page(new_size, windows, formWidget):
+    old_size = _increase_page_size(windows)
+    if new_size <= old_size:
+        return
+    start = max(0, (int(getattr(windows, 'current_IncreaseFivePage', 1)) - 1) * old_size)
+    windows.increase_page_size = int(new_size)
+    windows.current_IncreaseFivePage = start // int(new_size) + 1
+    data = get_page(windows.reportData, windows.current_IncreaseFivePage, int(new_size))
+    windows.current_IncreaseFivePage = data["current_page"]
+    showTableData(data, windows, formWidget)
+    setingTable(formWidget.lncrease_showStockTable)
+
+
 # 事件绑定 -- 翻页处理
 def AddClickedIncreasePage(type, windows, formWigdet):
     try:
@@ -120,7 +143,9 @@ def AddClickedIncreasePage(type, windows, formWigdet):
         elif type == 'next':
             windows.current_IncreaseFivePage += 1
         # 分页处理
-        data = get_page(windows.reportData, windows.current_IncreaseFivePage, 20)
+        data = get_page(windows.reportData, windows.current_IncreaseFivePage, _increase_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_IncreaseFivePage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWigdet)
         # 表格设定
@@ -129,6 +154,7 @@ def AddClickedIncreasePage(type, windows, formWigdet):
         logger.error(f'翻页处理出错了：{str(ex)}')
 
 # 事件绑定 -- 检索
+@busy_action('正在检索数据')
 def AddClickedIncreaseStockSubmit(windows, formWigdet):
     try:
         editIncreaseFiveTable(windows, formWigdet)
@@ -282,7 +308,7 @@ def reportDataAgin(windows, formWigdet):
     # 页码初始化
     windows.current_IncreaseFivePage = 1
     # 分页处理
-    data = get_page(windows.reportData, windows.current_IncreaseFivePage, 20)
+    data = get_page(windows.reportData, windows.current_IncreaseFivePage, _increase_page_size(windows))
     # 数据显示处理
     showTableData(data, windows, formWigdet)
 
@@ -432,7 +458,9 @@ def getIncreaseFiveData(windows, formWigdet):
         # 页码初始化
         windows.current_IncreaseFivePage = 1
         # 分页处理
-        data = get_page(windows.reportData, windows.current_IncreaseFivePage, 20)
+        data = get_page(windows.reportData, windows.current_IncreaseFivePage, _increase_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_IncreaseFivePage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWigdet)
         showCombox = True
@@ -493,7 +521,7 @@ def showTableData(data, windows, formWigdet):
                             std_item.setForeground(QColor("red"))
                         else:
                             std_item.setForeground(QColor("#009455"))
-                    except:
+                    except Exception:
                         pass
                 # ✅ 加粗：F封板时间、L封板时间
                 elif col_idx in (14, 16):
@@ -504,52 +532,30 @@ def showTableData(data, windows, formWigdet):
                 row_items.append(std_item)
             windows.increaseFive.appendRow(row_items)
 
-    # 页码格式化
-    formWigdet.lncrease_pageNo.setText(f' 第 {data["current_page"]} 页 ')
-    if data["current_page"] == 1:
-        # 第一页时，上一页按钮不显示【setVisible(True)】
-        formWigdet.uplncreasePage.setVisible(False)
-        nextFlag = True
-        if len(windows.reportData) <= 20:
-            nextFlag = False
-        formWigdet.nextlncreasePage.setVisible(nextFlag)
-
-    elif data["current_page"] == data["total_pages"]:
-        # 最后一页时，下一页按钮不显示【setVisible(True)】
-        formWigdet.uplncreasePage.setVisible(True)
-        formWigdet.nextlncreasePage.setVisible(False)
-
-    else:
-        formWigdet.uplncreasePage.setVisible(True)
-        formWigdet.nextlncreasePage.setVisible(True)
+    # 无分页：一次性显示全部数据，页码与翻页按钮全部隐藏
+    formWigdet.lncrease_pageNo.setText('')
+    formWigdet.lncrease_pageNo.setVisible(False)
+    formWigdet.uplncreasePage.setVisible(False)
+    formWigdet.nextlncreasePage.setVisible(False)
 
     # 自定义排序Model
     customSortmodel = CustomProxyModel()
     customSortmodel.setSourceModel(windows.increaseFive)
     formWigdet.lncrease_showStockTable.setModel(customSortmodel)
-    # ===================== 新增：连续行号 =======================================================
-    page_no = data["current_page"]
-    page_size = data["page_size"]
-    offset = (page_no - 1) * page_size
+    # 无分页，行号从 1 连续到最后一行
     v_header = formWigdet.lncrease_showStockTable.verticalHeader()
     if hasattr(v_header, "setStartOffset"):
-        logger.info(f"page_no: {page_no}, page_size: {page_size}, offset: {offset}")
-        v_header.setStartOffset(offset)
-    # ==========================================================================================
+        v_header.setStartOffset(0)
 
-# 分页处理
+# 数据展示：不再分页，一次性返回全部数据
 def get_page(cached_data, page: int, page_size: int) -> Dict[str, Any]:
-    total = len(cached_data)
-    start = (page - 1) * page_size
-    end = start + page_size
-    paginated = cached_data[start:end]
-
+    total = len(cached_data) if cached_data else 0
     return {
-        "data": paginated,
-        "current_page": page,
-        "page_size": page_size,
+        "data": list(cached_data) if cached_data else [],
+        "current_page": 1,
+        "page_size": total,
         "total_items": total,
-        "total_pages": (total + page_size - 1) // page_size
+        "total_pages": 1
     }
 
 # 涨幅(5%)以上Tab--数据显示设定
@@ -673,6 +679,7 @@ def setingTable(tableView):
 
     # 禁止列宽调整
     tableView.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+    fit_table_columns(tableView)
     tableView.horizontalHeader().setSectionsMovable(False)
     # 获取列宽 用来手动调节每列列宽
     # tableView.horizontalHeader().sectionResized.connect(

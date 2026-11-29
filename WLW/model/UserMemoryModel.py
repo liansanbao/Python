@@ -4,8 +4,6 @@
 # @Version: V 1.0
 # @File : UserMemoryModel.py
 # @desc : 用户记忆操作
-from WLW.StockBase import DateTimeUtils
-
 from WLW.StockBase.sqlite_db import SQLiteDB
 
 db = SQLiteDB()

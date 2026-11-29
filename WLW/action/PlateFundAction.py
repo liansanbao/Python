@@ -6,9 +6,9 @@
 # @desc : 板块资金显示
 # @uptime: 2026/11/21 12:44
 
-import datetime
 import os
 from functools import partial
+from pathlib import Path
 from typing import Dict, Any
 
 import pandas
@@ -26,6 +26,8 @@ from WLW.StockBase import DateTimeUtils
 from WLW.StockBase.DateTimeUtils import get_quarter_dates
 from WLW.Tools.CommonUtils import str_to_float, setQStandardItemPlateFund
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.BusyOverlay import busy_action
+from WLW.Tools.UiTheme import fit_table_columns
 from WLW.action.CustomVerticalHeader import CustomVerticalHeader
 from WLW.action.MultiPlateFundSortProxyModel import CustomProxyModel
 from WLW.action.RowMenuAction import create_menu
@@ -95,6 +97,10 @@ def plateFundInitContent(windows, formWigdet):
     nextIcon = QIcon()
     nextIcon.addPixmap(QPixmap("_internal/image/nextPage.svg"), QIcon.Mode.Normal, QIcon.State.Off)
     formWigdet.nextPlateFundPage.setIcon(nextIcon)
+    # 不再分页，隐藏页码和翻页按钮
+    formWigdet.plateFundPageNo.setVisible(False)
+    formWigdet.upPlateFundPage.setVisible(False)
+    formWigdet.nextPlateFundPage.setVisible(False)
 
     # 数据检索定时器
     # formWigdet.data_timer = QTimer()
@@ -166,6 +172,23 @@ def plateFundActionSetting(windows, formWigdet):
     # 事件绑定 -- 下一页
     formWigdet.nextPlateFundPage.clicked.connect(partial(AddClickedIncreasePage, 'next', windows, formWigdet))
 
+def _plate_page_size(windows):
+    return int(getattr(windows, 'plateFund_page_size', 11))
+
+
+def _resize_plate_page(new_size, windows, formWidget):
+    old_size = _plate_page_size(windows)
+    if new_size <= old_size:
+        return
+    start = max(0, (int(getattr(windows, 'current_PlateFundPage', 1)) - 1) * old_size)
+    windows.plateFund_page_size = int(new_size)
+    windows.current_PlateFundPage = start // int(new_size) + 1
+    data = get_page(windows.showPlateFundData, windows.current_PlateFundPage, int(new_size))
+    windows.current_PlateFundPage = data["current_page"]
+    showTableData(data, windows, formWidget)
+    setingPlateFundTable(formWidget.plateFund_showStockTable)
+
+
 # 事件绑定 -- 翻页处理
 def AddClickedIncreasePage(type, windows, formWigdet):
     try:
@@ -174,7 +197,9 @@ def AddClickedIncreasePage(type, windows, formWigdet):
         elif type == 'next':
             windows.current_PlateFundPage += 1
         # 分页处理
-        data = get_page(windows.showPlateFundData, windows.current_PlateFundPage, 11)
+        data = get_page(windows.showPlateFundData, windows.current_PlateFundPage, _plate_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_PlateFundPage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWigdet)
         # 表格设定
@@ -215,7 +240,7 @@ def showTableData(data, windows, formWigdet):
                             std_item.setForeground(QColor("red"))
                         else:
                             std_item.setForeground(QColor("#009455"))
-                    except:
+                    except Exception:
                         pass
 
                 # ✅ 加粗：F封板时间、L封板时间
@@ -227,52 +252,30 @@ def showTableData(data, windows, formWigdet):
                 row_items.append(std_item)
             windows.plateFundShowModel.appendRow(row_items)
 
-    # 页码格式化
-    formWigdet.plateFundPageNo.setText(f' 第 {data["current_page"]} 页 ')
-    if data["current_page"] == 1:
-        # 第一页时，上一页按钮不显示【setVisible(True)】
-        formWigdet.upPlateFundPage.setVisible(False)
-        nextFlag = True
-        if len(windows.showPlateFundData) <= 11:
-            nextFlag = False
-        formWigdet.nextPlateFundPage.setVisible(nextFlag)
-
-    elif data["current_page"] == data["total_pages"]:
-        # 最后一页时，下一页按钮不显示【setVisible(True)】
-        formWigdet.upPlateFundPage.setVisible(True)
-        formWigdet.nextPlateFundPage.setVisible(False)
-
-    else:
-        formWigdet.upPlateFundPage.setVisible(True)
-        formWigdet.nextPlateFundPage.setVisible(True)
+    # 无分页：一次性显示全部数据，页码与翻页按钮全部隐藏
+    formWigdet.plateFundPageNo.setText('')
+    formWigdet.plateFundPageNo.setVisible(False)
+    formWigdet.upPlateFundPage.setVisible(False)
+    formWigdet.nextPlateFundPage.setVisible(False)
 
     # 自定义排序Model
     customSortmodel = CustomProxyModel()
     customSortmodel.setSourceModel(windows.plateFundShowModel)
     formWigdet.plateFund_showStockTable.setModel(customSortmodel)
-    # ===================== 新增：连续行号 =======================================================
-    page_no = data["current_page"]
-    page_size = data["page_size"]
-    offset = (page_no - 1) * page_size
+    # 无分页，行号从 1 连续到最后一行
     v_header = formWigdet.plateFund_showStockTable.verticalHeader()
     if hasattr(v_header, "setStartOffset"):
-        logger.info(f"page_no: {page_no}, page_size: {page_size}, offset: {offset}")
-        v_header.setStartOffset(offset)
-    # ==========================================================================================
+        v_header.setStartOffset(0)
 
-# 分页处理
+# 数据展示：不再分页，一次性返回全部数据
 def get_page(cached_data, page: int, page_size: int) -> Dict[str, Any]:
-    total = len(cached_data)
-    start = (page - 1) * page_size
-    end = start + page_size
-    paginated = cached_data[start:end]
-
+    total = len(cached_data) if cached_data else 0
     return {
-        "data": paginated,
-        "current_page": page,
-        "page_size": page_size,
+        "data": list(cached_data) if cached_data else [],
+        "current_page": 1,
+        "page_size": total,
         "total_items": total,
-        "total_pages": (total + page_size - 1) // page_size
+        "total_pages": 1
     }
 
 # 事件绑定 -- 板块/概念切换
@@ -323,6 +326,7 @@ def AddClickedPlateFundActivate(windows, formWigdet):
     # formWigdet.plateFundSubmit.setEnabled(enableFlag)
 
 # 事件绑定 -- 检索
+@busy_action('正在检索数据')
 def AddClickedPlateFundSubmit(windows, formWigdet, activateType):
     try:
         # 主力资金--数据绑定
@@ -339,6 +343,82 @@ def editPlateFundTable(windows, formWigdet, activateType: str = 'S'):
     setingPlateFundTable(formWigdet.plateFund_showStockTable)
     # 板块资金--主力B金额条形图
     editPlateFundCharts(windows, formWigdet, activateType)
+
+def _inject_zoom_arrows(chart_file):
+    """在图表 HTML 右上角注入左右平移按钮，操作 ECharts dataZoom。"""
+    try:
+        path = Path(chart_file)
+        html = path.read_text(encoding='utf-8')
+        if 'pfZoomControls' in html:
+            return
+        block = """
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #FFFFFF; }
+  .chart-container { width: 100% !important; height: 240px !important; }
+  #pfZoomControls { position: fixed; top: 6px; right: 10px; display: flex; gap: 5px; z-index: 999; }
+  #pfZoomControls button {
+    width: 23px; height: 23px; padding: 0; border-radius: 12px;
+    border: 1px solid #CBD5E1; background: rgba(255,255,255,0.92);
+    color: #334155; font-size: 16px; line-height: 20px; cursor: pointer;
+  }
+  #pfZoomControls button:hover { border-color: #2563EB; color: #2563EB; background: #FFFFFF; }
+  #pfZoomControls button:active { background: #E8F0FF; }
+</style>
+<div id="pfZoomControls">
+  <button id="pfZoomLeft" type="button" title="向左移动">&#8249;</button>
+  <button id="pfZoomRight" type="button" title="向右移动">&#8250;</button>
+</div>
+<script>
+(function () {
+  function getChart() {
+    var el = document.querySelector('div[_echarts_instance_]') ||
+             document.querySelector('.chart-container');
+    return el && window.echarts ? echarts.getInstanceByDom(el) : null;
+  }
+  function pan(dir) {
+    var chart = getChart();
+    if (!chart) return;
+    var option = chart.getOption();
+    var zoom = (option.dataZoom && option.dataZoom[0]) || {};
+    var start = zoom.start == null ? 0 : Number(zoom.start);
+    var end = zoom.end == null ? 100 : Number(zoom.end);
+    var span = Math.max(1, end - start);
+    var maxStart = Math.max(0, 100 - span);
+    var next = Math.max(0, Math.min(maxStart, start + dir * span * 0.75));
+    chart.dispatchAction({
+      type: 'dataZoom', dataZoomIndex: 0,
+      start: next, end: Math.min(100, next + span)
+    });
+  }
+  var left = document.getElementById('pfZoomLeft');
+  var right = document.getElementById('pfZoomRight');
+  if (left) left.onclick = function () { pan(-1); };
+  if (right) right.onclick = function () { pan(1); };
+
+  function resizeChart() {
+    var el = document.querySelector('div[_echarts_instance_]') ||
+             document.querySelector('.chart-container');
+    var chart = el && window.echarts ? echarts.getInstanceByDom(el) : null;
+    if (chart) chart.resize();
+  }
+  window.addEventListener('resize', function () { setTimeout(resizeChart, 30); });
+  if (window.ResizeObserver) {
+    var target = document.querySelector('.chart-container') || document.body;
+    new ResizeObserver(function () { resizeChart(); }).observe(target);
+  }
+  setTimeout(resizeChart, 120);
+})();
+</script>
+"""
+        marker = html.lower().rfind('</body>')
+        if marker >= 0:
+            html = html[:marker] + block + html[marker:]
+        else:
+            html += block
+        path.write_text(html, encoding='utf-8')
+    except Exception as ex:
+        logger.error(f'图表箭头注入失败：{ex}')
+
 
 # 板块资金--主力B金额条形图
 def editPlateFundCharts(windows, formWigdet, activateType):
@@ -379,7 +459,7 @@ def editPlateFundCharts(windows, formWigdet, activateType):
         converted_data = [(rotate_text_90(name), convert_unit(value)) for name, value in pieData]
         logger.info(f'converted_data: {converted_data}')
         pie = Bar(init_opts=opts.InitOpts(theme='light',
-                                          width='1420px',
+                                          width='100%',
                                           height='240px',
                                           animation_opts=opts.AnimationOpts(animation=False)  # 禁用动画提升性能
                                           ))
@@ -387,14 +467,13 @@ def editPlateFundCharts(windows, formWigdet, activateType):
         pie.add_yaxis('', [item[1] for item in converted_data], itemstyle_opts=opts.ItemStyleOpts(
             JsCode("function(params) {var value = parseFloat(params.value); return value > 0 ? 'red' : 'green';}")))
 
-        # 重写opts.DataZoomOpts对象，添加brushSelect属性 ST
-        customerDataZoomOpts = DataZoomOpts(type_="slider",
+        # 重写opts.DataZoomOpts对象：改用 inside 模式，去掉图表顶部的滑块“滚动条”，
+        # 仍支持鼠标滚轮缩放查看后续板块
+        customerDataZoomOpts = DataZoomOpts(type_="inside",
                                     range_start=0,
                                     range_end=35, # 板块
                                     # range_end=6, # 概念
-                                    pos_top="4%",orient="horizontal",is_zoom_lock=True)
-        customerDataZoomOpts.opts['brushSelect'] = False
-        # 重写DataZoomOpts对象，添加brushSelect属性 ND
+                                    is_zoom_lock=True)
 
         searchTime = ''
         # 检索时间
@@ -456,6 +535,7 @@ def editPlateFundCharts(windows, formWigdet, activateType):
 
         # html文件生成
         pie.render(chartFileName)
+        _inject_zoom_arrows(chartFileName)
     else:
         chartFileName = f'{windows.plateFundCharts_dir}/PlateFund_NoData.html'
         windows.pdfPngFile = f'{windows.charts_png_dir}/PlateFund_NoData.png'
@@ -465,7 +545,9 @@ def editPlateFundCharts(windows, formWigdet, activateType):
 
     # 创建web引擎视图
     windows.plateFundBrowser = WebEngineView()
-    windows.plateFundBrowser.setMinimumSize(1420, 240)  # 固定显示区域
+    windows.plateFundBrowser.setMinimumHeight(240)
+    windows.plateFundBrowser.setMinimumWidth(0)
+    windows.plateFundBrowser.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     windows.plateFundBrowser.load(QUrl(f"file:///{chartFileName}"))
     windows.plateFundBrowser.loadFinished.connect(partial(on_load_finished, windows, formWigdet))
     formWigdet.detailInfo.addWidget(windows.plateFundBrowser)
@@ -567,7 +649,9 @@ def getPlateFundData(windows, formWigdet, activateType):
         # 页码初始化
         windows.current_PlateFundPage = 1
         # 分页处理
-        data = get_page(windows.showPlateFundData, windows.current_PlateFundPage, 11)
+        data = get_page(windows.showPlateFundData, windows.current_PlateFundPage, _plate_page_size(windows))
+        # 回写边界修正后的页码
+        windows.current_PlateFundPage = data["current_page"]
         # 数据显示处理
         showTableData(data, windows, formWigdet)
         enableFlag = True
@@ -684,23 +768,23 @@ def setingPlateFundTable(tableView):
     tableView.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
     # 设置列宽 1458
-    tableView.setColumnWidth(0, 130)
+    tableView.setColumnWidth(0, 160)
     tableView.setColumnWidth(1, 70)
     tableView.setColumnWidth(2, 80)
     tableView.setColumnWidth(3, 80)
     tableView.setColumnWidth(4, 60)
     tableView.setColumnWidth(5, 80)
-    tableView.setColumnWidth(6, 95)
+    tableView.setColumnWidth(6, 85)
     tableView.setColumnWidth(7, 75)
     tableView.setColumnWidth(8, 70)
     tableView.setColumnWidth(9, 70)
-    tableView.setColumnWidth(10, 90)
-    tableView.setColumnWidth(11, 96)
-    tableView.setColumnWidth(12, 90)
+    tableView.setColumnWidth(10, 85)
+    tableView.setColumnWidth(11, 90)
+    tableView.setColumnWidth(12, 85)
     tableView.setColumnWidth(13, 64)
     tableView.setColumnWidth(14, 85)
-    tableView.setColumnWidth(15, 80)
-    tableView.setColumnWidth(16, 76)
+    tableView.setColumnWidth(15, 75)
+    tableView.setColumnWidth(16, 72)
     tableView.setColumnWidth(17, 65)
 
     # 第19列隐藏 机构数据采集日期
@@ -713,6 +797,7 @@ def setingPlateFundTable(tableView):
 
     # 禁止列宽调整
     tableView.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+    fit_table_columns(tableView)
     tableView.horizontalHeader().setSectionsMovable(False)
     # 获取列宽 用来手动调节每列列宽
     # tableView.horizontalHeader().sectionResized.connect(

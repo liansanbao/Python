@@ -18,6 +18,7 @@ from WLW.WebView.Ui_main import Ui_MainWindow
 from WLW.WebView.downLoadDialog import DownLoadDialog
 from WLW.WebView.webview import WebView
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.DialogEx import show_message
 
 
 class FunctionMW(QMainWindow, Ui_MainWindow):
@@ -145,7 +146,7 @@ class FunctionMW(QMainWindow, Ui_MainWindow):
                 self.progress.setLabelText(downloadInfo)
         elif downLoadState == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
             # 下载完毕
-            QMessageBox.information(self, "提示", "下载完毕！")
+            show_message(self, "提示", "下载完毕！", kind='info')
         elif downLoadState == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
             # 下载被终止，如：网络问题
             self.progress.setValue(0)

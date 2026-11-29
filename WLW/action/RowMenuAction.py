@@ -9,24 +9,18 @@ import datetime
 from PyQt6.QtCore import Qt
 from PyQt6 import QtGui
 from PyQt6.QtGui import QIcon, QPixmap, QStandardItemModel, QStandardItem, QAction
-from PyQt6.QtWidgets import QMainWindow, QStatusBar, QMessageBox, QHeaderView, QAbstractItemView, QMenu
+from PyQt6.QtWidgets import QMainWindow, QStatusBar, QMessageBox, QHeaderView, QAbstractItemView
 
 from WLW.Tools.LoggingEx import logger
+from WLW.Tools.DialogEx import show_message
+from WLW.Tools.PopupMenu import CardMenu
 from WLW.Ui_fund import Ui_FundWindow
 from WLW.model import IncreaseFiveModel
 
 # 创建机构持股详情菜单
 def create_menu(reportDate, stockNo, stockName, holdingDate, hyname, zhangtingTitle, index, qPoint, windows):
-    # 创建美化后的菜单
-    menu = QMenu()
-    # 设置菜单样式
-    menu.setStyleSheet(
-        """
-            QMenu {background-color: #f5f5f5; border: 1px solid #d9d9d9; border-radius: 4px; font-family: 'Segoe UI'; }
-            QMenu::item { padding: 6px 24px; }
-            QMenu::item:selected { background-color: #3a7bd5; color: white; }
-        """
-    )
+    # 创建与主界面一致的白卡片菜单
+    menu = CardMenu()
 
     # 添加带图标的动作
     edit_action = QAction("机构持股详情", menu)
@@ -78,16 +72,7 @@ def show_capital():
     try:
         pass
     except Exception as ex:
-        msg = QMessageBox()
-        msg.setIcon(QMessageBox.Icon.NoIcon)
-        msg.setWindowTitle('机构持股')
-        msg.setWindowIcon(QtGui.QIcon("_internal/image/fund.svg"))
-        msg.setText(f'详情发生错误了：{str(ex)}')
-        # 设置消息框大小
-        msg.setFixedSize(800, 800)  # 宽度800像素，高度800像素
-        # 添加确定按钮
-        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-        msg.exec()
+        show_message(None, '机构持股', f'详情发生错误了：{str(ex)}', kind='error')
         logger.error('show_menu:' + str(ex))
 
 # 机构持股详情菜单动作
@@ -150,16 +135,9 @@ def show_fundPage(reportDate, stockNo, stockName, holdingDate, windows):
         windows.fundWindow.show()
         windows._LWLW__mainWindow.hide()  # 隐藏主窗口显示
     except Exception as ex:
-        msg = QMessageBox()
-        msg.setIcon(QMessageBox.Icon.NoIcon)
-        msg.setWindowTitle(f"{stockName}({stockNo})机构持股")
-        msg.setWindowIcon(QtGui.QIcon("_internal/image/fund.svg"))
-        msg.setText(f"{stockName}({stockNo})机构持股详情发生错误了：{str(ex)}")
-        # 设置消息框大小
-        msg.setFixedSize(800, 800)  # 宽度800像素，高度800像素
-        # 添加确定按钮
-        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-        msg.exec()
+        show_message(windows.mainWindow if hasattr(windows, 'mainWindow') else None,
+                     f"{stockName}({stockNo})机构持股",
+                     f"{stockName}({stockNo})机构持股详情发生错误了：{str(ex)}", kind='error')
         logger.error('show_menu:' + str(ex))
 
 def on_report_selection_change(selected_text, stockNo, windows):
@@ -206,16 +184,8 @@ def getPosition_holding_detail(reportDate, stockNo, institutionType, windows):
 
         windows.fundDialog.phdetail.setModel(windows.ihdetailModel)
     except Exception as ex:
-        msg = QMessageBox()
-        msg.setIcon(QMessageBox.Icon.NoIcon)
-        msg.setWindowTitle('机构持股')
-        msg.setWindowIcon(QtGui.QIcon("_internal/image/fund.svg"))
-        msg.setText(f'发送错误了：{str(ex)}')
-        # 设置消息框大小
-        msg.setFixedSize(800, 800)  # 宽度800像素，高度800像素
-        # 添加确定按钮
-        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-        msg.exec()
+        show_message(windows.mainWindow if hasattr(windows, 'mainWindow') else None,
+                     '机构持股', f'发送错误了：{str(ex)}', kind='error')
         logger.error('getPosition_holding_detail:' + str(ex))
 
 # 获取持股机构总览数据

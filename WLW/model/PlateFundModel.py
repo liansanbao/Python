@@ -50,51 +50,69 @@ def getPlateFundWLWData(plateFundCondition):
         """
 
     where_sql = ' WHERE 1 = 1'
+    params = []
     condition = ['=', '>', '<']
+
+    def op(index):
+        try:
+            return condition[int(index)]
+        except (TypeError, ValueError, IndexError):
+            return '='
+
     if plateFundCondition:
         # 活动类型
         if plateFundCondition.activateType == 'S':
             # 交易日期From
             if conditionString(plateFundCondition.hangQingDateFrom):
-                where_sql += f" AND strftime('%Y%m%d', HC.CREATE_DATE) >= '{plateFundCondition.hangQingDateFrom}'"
+                where_sql += " AND strftime('%Y%m%d', HC.CREATE_DATE) >= ?"
+                params.append(str(plateFundCondition.hangQingDateFrom))
 
             # 交易日期To
             if conditionString(plateFundCondition.hangQingDateTo):
-                where_sql += f" AND strftime('%Y%m%d', HC.CREATE_DATE) <= '{plateFundCondition.hangQingDateTo}'"
+                where_sql += " AND strftime('%Y%m%d', HC.CREATE_DATE) <= ?"
+                params.append(str(plateFundCondition.hangQingDateTo))
 
             where_sql += " AND HC.ActivateType = '1'"
         elif plateFundCondition.activateType == 'A':
             # 交易日期From
             if conditionString(plateFundCondition.hangQingDateFrom):
-                where_sql += f" AND strftime('%Y%m%d %H%M00', HC.CREATE_DATE) = '{plateFundCondition.searchTime}'"
+                where_sql += " AND strftime('%Y%m%d %H%M00', HC.CREATE_DATE) = ?"
+                params.append(str(plateFundCondition.searchTime))
 
             where_sql += " AND HC.ActivateType = '0'"
 
         # 板块No
         if conditionString(plateFundCondition.plateFund_No):
             if plateFundCondition.activateType == 'S':
-                where_sql += f" AND HC.F12 = '{plateFundCondition.plateFund_No}'"
+                where_sql += " AND HC.F12 = ?"
+                params.append(str(plateFundCondition.plateFund_No))
             elif plateFundCondition.activateType == 'M':
-                where_sql += f" AND HC.F12 in ({plateFundCondition.plateFund_No})"
+                nos = [n.strip() for n in str(plateFundCondition.plateFund_No).split(',') if n.strip()]
+                if nos:
+                    where_sql += f" AND HC.F12 IN ({','.join(['?'] * len(nos))})"
+                    params.extend(nos)
 
         # 板块名称
         if conditionString(plateFundCondition.plateFund_Name):
-            where_sql += f" AND HC.F14 LIKE '%{plateFundCondition.plateFund_Name}%'"
+            where_sql += " AND HC.F14 LIKE ?"
+            params.append(f"%{plateFundCondition.plateFund_Name}%")
 
         # 主力净流入(净额)
         if conditionString(plateFundCondition.plateFund_zljlrje):
-            where_sql += f" AND CAST(HC.F62 AS INTEGER) {condition[plateFundCondition.condition_zljlrje]} CAST({plateFundCondition.plateFund_zljlrje} AS INTEGER) "
+            where_sql += f" AND CAST(HC.F62 AS INTEGER) {op(plateFundCondition.condition_zljlrje)} CAST(? AS INTEGER) "
+            params.append(str(plateFundCondition.plateFund_zljlrje))
 
         # 板块类型
         if conditionString(plateFundCondition.hyType):
-            where_sql += f" AND HC.hyType = '{plateFundCondition.hyType}'"
+            where_sql += " AND HC.hyType = ?"
+            params.append(str(plateFundCondition.hyType))
 
 
     # 检索SQL文
     select_sql = sql_start + where_sql + plateFundCondition.orderByOption + ' LIMIT 86'
-    logger.info(f'检索SQL：{select_sql}')
+    logger.info(f'检索SQL：{select_sql}，参数：{params}')
 
-    return db.process_stock_data_select(select_sql)
+    return db.process_stock_data_select(select_sql, params)
 
 def conditionString(strValue : str = ''):
     if strValue == None or strValue == '':

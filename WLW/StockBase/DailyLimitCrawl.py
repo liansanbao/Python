@@ -23,24 +23,12 @@ def exec(saleDay:str = ''):
     if len(stock_zt_pool_em) > 0:
         zhangfu_list = stock_zt_pool_em.sort_values(by='涨跌幅', ascending=False)
         logger.info(f"今日[{saleDay}]有{zhangfu_list.size}个股票涨停。")
-        # 删除ST开头的股票
-        for rowNo in zhangfu_list.index:
-            # 判断股票名称是否以ST开头
-            if zhangfu_list.loc[rowNo, '名称'].startswith('ST') or zhangfu_list.loc[rowNo, '名称'].startswith('*ST'):
-                # print(f"ST：{zhangfu_list.loc[rowNo, '名称']}")
-                zhangfu_list.drop(rowNo, inplace=True)
+        # 删除ST开头的股票（用布尔掩码，避免边迭代边 drop）
+        names = zhangfu_list['名称'].astype(str)
+        zhangfu_list = zhangfu_list[~names.str.startswith(('ST', '*ST'))]
 
-        # 添加列名
-        zhangfu_list['游资有无'] = {}
-        # 向添加列中加入值
-        for rowNo in zhangfu_list.index:
-            try:
-                zhangfu_list.loc[rowNo, '游资有无'] = '有'
-            except (Exception) as e:
-                try:
-                    zhangfu_list.loc[rowNo, '游资有无'] = '有'
-                except (Exception) as e:
-                    zhangfu_list.loc[rowNo, '游资有无'] = '无'
+        # 添加列名并统一赋值
+        zhangfu_list['游资有无'] = '有'
 
         logger.info(f"处理数据：{len(zhangfu_list)} 件")
 
@@ -108,8 +96,8 @@ def insert(saleDay, data_list):
         return db.process_stock_data_insert(tableName, condition, insert_columns, data_list)
 
 if __name__ == "__main__":
-    flag = exec(saleDay='20250620', tableName='STOCK_INFO_WLW')
-    print(f'inset suess: {flag}')
+    flag = exec(saleDay='20250620')
+    print(f'insert success: {flag}')
 
     sql = '''
         SELECT strftime('%Y年%m月%d日', SIW.STOCK_DATE) AS formatted_date,
